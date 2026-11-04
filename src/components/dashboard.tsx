@@ -66,8 +66,8 @@ type Booking = {
   student_notes?: string;
   institution_response?: string;
   institutions?: { name: string };
-  campus_visit_slots?: { starts_at: string };
-  counselling_slots?: { starts_at: string };
+  campus_visit_slots?: { starts_at: string; ends_at: string };
+  counselling_slots?: { starts_at: string; ends_at: string };
 };
 const menus = {
   student: [
@@ -808,6 +808,13 @@ export async function Dashboard({
               b.status === "confirmed"
                 ? safeExternal(b.meeting_url, meetingHosts)
                 : null;
+            const calendarTimes =
+              kind === "counselling" && slot?.starts_at && slot.ends_at
+                ? `${new Date(slot.starts_at).toISOString().replaceAll(/[-:]/g, "").replace(".000", "")}/${new Date(slot.ends_at).toISOString().replaceAll(/[-:]/g, "").replace(".000", "")}`
+                : null;
+            const calendarUrl = calendarTimes
+              ? `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`Online counselling · ${b.institutions?.name || "University"}`)}&dates=${calendarTimes}&details=${encodeURIComponent("Create a Google Meet video call, save the event, and paste the Meet joining link into the university dashboard booking.")}`
+              : null;
             return (
               <article className="record" key={b.id}>
                 <div className="record-top">
@@ -835,8 +842,8 @@ export async function Dashboard({
                 {kind === "counselling" && b.status === "confirmed" && !meeting && (
                   <p className="form-note">
                     {role === "student"
-                      ? "Your time is confirmed. The university will add your video meeting link here before the session."
-                      : "This time is booked. Use Manage request to add the video meeting link and update the booking with the confirmed action."}
+                      ? "Your time is confirmed. The university will add your Google Meet link here before the session."
+                      : "This time is booked. Use Manage request to add the Google Meet link and confirm the booking."}
                   </p>
                 )}
                 {meeting && (
@@ -892,12 +899,30 @@ export async function Dashboard({
                             name="response"
                           />
                           {kind === "counselling" && (
-                            <Field
-                              label="Meeting URL (required to confirm)"
-                              name="meeting"
-                              type="url"
-                              defaultValue={b.meeting_url || ""}
-                            />
+                            <>
+                              <Field
+                                label="Google Meet link (required to confirm)"
+                                name="meeting"
+                                type="url"
+                                defaultValue={b.meeting_url || ""}
+                              />
+                              <p className="form-note">
+                                Create and save a Google Calendar event with a
+                                Meet video call. Copy the Meet joining link (not
+                                the Calendar event URL), paste it here, then
+                                update the booking with the confirmed action.
+                              </p>
+                              {calendarUrl && (
+                                <a
+                                  className="button small secondary"
+                                  href={calendarUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  Create Google Calendar event ↗
+                                </a>
+                              )}
+                            </>
                           )}
                         </>
                       )}
@@ -1606,7 +1631,7 @@ export async function Dashboard({
             </Link>
           );
         })}
-        {role !== "admin" && (
+        {role === "student" && (
           <Link href="/compare">
             <GitCompareArrows size={16} />
             Compare universities

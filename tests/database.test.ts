@@ -38,6 +38,8 @@ test("migrations enforce privacy, role protection, booking workflows, and report
     "020_google_maps_short_links.sql",
     "021_automatic_university_publication.sql",
     "022_automatic_counselling.sql",
+    "023_weekly_counselling_availability.sql",
+    "024_anytime_campus_visit_requests.sql",
   ]) {
     if (file === "009_university_terminology.sql") {
       await db.exec(`
@@ -336,6 +338,28 @@ test("migrations enforce privacy, role protection, booking workflows, and report
       /exclusion constraint/,
     );
   });
+  await t.test("weekly counselling hours create future IST slots and skip overlaps", async () => {
+    await asUser(owner);
+    const args = [institution, [1, 3, 5], "13:00", "14:00", 30, 4];
+    const { rows } = await rpc("add_weekly_counselling_slots", args);
+    assert.ok(Number(rows[0].result) > 0);
+    const { rows: slots } = await db.query<{
+      count: number;
+      weekdays_match: boolean;
+      duration_matches: boolean;
+    }>(
+      `select count(*)::int as count,
+        bool_and(extract(isodow from starts_at at time zone 'Asia/Kolkata')::int=any(array[1,3,5])) as weekdays_match,
+        bool_and(ends_at-starts_at=interval '30 minutes') as duration_matches
+       from public.counselling_slots where staff_user_id=$1 and created_at>now()-interval '1 minute'`,
+      [owner],
+    );
+    assert.ok(slots[0].count > 0);
+    assert.equal(slots[0].weekdays_match, true);
+    assert.equal(slots[0].duration_matches, true);
+    const repeated = await rpc("add_weekly_counselling_slots", args);
+    assert.equal(Number(repeated.rows[0].result), 0);
+  });
   await asUser(student);
   await t.test("automatic counselling selects free slots, confirms, and rejects unavailable dates", async () => {
     await db.exec("begin");
@@ -466,6 +490,48 @@ test("migrations enforce privacy, role protection, booking workflows, and report
         /not enough capacity/,
       );
       await rpc("book_slot", ["visit", visit, "Just me", 1]);
+    },
+  );
+  await asUser(student);
+  await t.test(
+    "campus visit requests work without published slots and stay linked to their university",
+    async () => {
+      const requestedTime = "2035-01-03T10:00:00Z";
+      const { rows } = await rpc("request_campus_visit", [
+        institution,
+        requestedTime,
+        2,
+        "Campus tour request",
+      ]);
+      const booking = rows[0].result;
+      const { rows: ownBooking } = await db.query<{
+        student_id: string;
+        institution_id: string;
+        status: string;
+        starts_at: string;
+      }>(
+        `select b.student_id,b.institution_id,b.status,s.starts_at
+         from public.campus_visit_bookings b
+         join public.campus_visit_slots s on s.id=b.slot_id where b.id=$1`,
+        [booking],
+      );
+      assert.equal(ownBooking[0].student_id, student);
+      assert.equal(ownBooking[0].institution_id, institution);
+      assert.equal(ownBooking[0].status, "pending");
+      assert.equal(
+        new Date(ownBooking[0].starts_at).toISOString(),
+        new Date(requestedTime).toISOString(),
+      );
+      await asUser(owner);
+      assert.equal(
+        (await db.query("select id from public.campus_visit_bookings where id=$1", [booking])).rows.length,
+        1,
+      );
+      await asUser(other);
+      await assert.rejects(
+        rpc("request_campus_visit", [institution, requestedTime, 9, "Group"]),
+        /not enough capacity/,
+      );
     },
   );
   await asUser(student);

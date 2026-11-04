@@ -1,7 +1,10 @@
 "use client";
 import { useState } from "react";
 import { ActionForm } from "@/components/action-form";
-import { manageAction } from "@/app/actions";
+import {
+  manageAction,
+  weeklyCounsellingAvailabilityAction,
+} from "@/app/actions";
 export function ScheduleForm({ institutionId }: { institutionId: string }) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -71,6 +74,78 @@ export function ScheduleForm({ institutionId }: { institutionId: string }) {
           Closing a slot does not cancel existing bookings.
         </p>
       </ActionForm>
+      <div className="record" style={{ marginTop: 20 }}>
+        <h3>Set weekly online counselling hours</h3>
+        <p>
+          Choose the days and hours your team is available. We’ll create
+          appointment slots for the next few weeks in India Standard Time.
+        </p>
+        <ActionForm
+          action={weeklyCounsellingAvailabilityAction}
+          submit="Add weekly counselling slots"
+        >
+          <input
+            type="hidden"
+            name="institution_id"
+            value={institutionId}
+          />
+          <fieldset>
+            <legend>Available days</legend>
+            <div className="form-grid">
+              {[
+                [1, "Monday"],
+                [2, "Tuesday"],
+                [3, "Wednesday"],
+                [4, "Thursday"],
+                [5, "Friday"],
+                [6, "Saturday"],
+                [7, "Sunday"],
+              ].map(([day, label]) => (
+                <label className="field" key={day}>
+                  <span>
+                    <input type="checkbox" name="weekdays" value={day} /> {label}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="form-grid">
+            <label className="field">
+              <span>Daily start time (IST)</span>
+              <input type="time" name="start_time" required />
+            </label>
+            <label className="field">
+              <span>Daily end time (IST)</span>
+              <input type="time" name="end_time" required />
+            </label>
+            <label className="field">
+              <span>Appointment length</span>
+              <select name="duration_minutes" defaultValue="30">
+                <option value="15">15 minutes</option>
+                <option value="30">30 minutes</option>
+                <option value="45">45 minutes</option>
+                <option value="60">60 minutes</option>
+                <option value="90">90 minutes</option>
+                <option value="120">120 minutes</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Repeat for</span>
+              <select name="weeks" defaultValue="4">
+                <option value="1">1 week</option>
+                <option value="2">2 weeks</option>
+                <option value="4">4 weeks</option>
+                <option value="6">6 weeks</option>
+                <option value="8">8 weeks</option>
+              </select>
+            </label>
+          </div>
+          <p className="form-note">
+            Existing bookings are kept. Overlapping times are skipped. Close
+            individual dates below when your hours change for a particular day.
+          </p>
+        </ActionForm>
+      </div>
     </div>
   );
 }

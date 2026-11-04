@@ -147,3 +147,7 @@ Apply `021_automatic_university_publication.sql` after migration 020 to eliminat
 ### Automatic counselling scheduling
 
 Apply migration 022 after 021 before deploying the updated booking page. Universities publish slots in Availability. Students choose a date in IST; the system confirms the earliest available counselling slot, excluding occupied slots and overlapping student sessions. Database locks protect concurrent bookings. If no matching slot exists, no booking is created. Students are redirected to their counselling dashboard. University staff still supply a real Google Meet, Zoom, or Teams link using Manage request and the confirmed action; this feature does not provision video rooms. Campus visits retain their existing confirmation workflow.
+
+Apply migration 023 after 022 to enable weekly counselling hours. Institution teams can select weekdays, daily IST hours, appointment length, and a repeat period of up to eight weeks. The system creates individual bookable slots, skips conflicts, and preserves existing bookings. Teams can close individual dates when plans change.
+
+Apply migration 024 after 023 to let students request a campus visit for any future date and time without a university publishing a slot first. Requests are capacity checked, linked to the selected student and university, and remain pending until the university confirms. Universities can still close specific times.

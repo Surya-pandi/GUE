@@ -318,6 +318,43 @@ export async function manageAction(
     return failure(e);
   }
 }
+export async function weeklyCounsellingAvailabilityAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser([
+    "institution_owner",
+    "institution_staff",
+    "super_admin",
+  ]);
+  try {
+    const institution = uuid.parse(text(f, "institution_id"));
+    const weekdays = z
+      .array(z.coerce.number().int().min(1).max(7))
+      .min(1)
+      .max(7)
+      .parse(f.getAll("weekdays"));
+    const startTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).parse(text(f, "start_time"));
+    const endTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).parse(text(f, "end_time"));
+    const duration = z.coerce.number().int().min(15).max(120).parse(text(f, "duration_minutes"));
+    const weeks = z.coerce.number().int().min(1).max(8).parse(text(f, "weeks"));
+    const { data, error } = await supabase.rpc("add_weekly_counselling_slots", {
+      institution,
+      weekdays: [...new Set(weekdays)],
+      starts_at_local: startTime,
+      ends_at_local: endTime,
+      duration_minutes: duration,
+      weeks,
+    });
+    check(error);
+    revalidatePath("/institution/dashboard", "layout");
+    return {
+      success: `${data || 0} counselling slots added over the next ${weeks} week${weeks === 1 ? "" : "s"}. You can close individual dates below.`,
+    };
+  } catch (e) {
+    return failure(e);
+  }
+}
 export async function saveUniversitySetupProfileAction(
   state: ActionState,
   f: FormData,
@@ -513,6 +550,35 @@ export async function bookAction(
     return {
       success:
         "Your request has been sent. Check your dashboard for confirmation before joining or travelling.",
+    };
+  } catch (e) {
+    return failure(e);
+  }
+}
+export async function requestCampusVisitAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser(["student"]);
+  try {
+    const institution = uuid.parse(text(f, "institution"));
+    const startsAt = new Date(text(f, "starts_at"));
+    if (!Number.isFinite(startsAt.getTime()))
+      throw new Error("Choose a valid visit date and time.");
+    const visitors = z.coerce.number().int().min(1).max(10).parse(text(f, "visitors"));
+    const notes = z.string().max(2000).parse(text(f, "notes"));
+    const { error } = await supabase.rpc("request_campus_visit", {
+      institution,
+      requested_starts_at: startsAt.toISOString(),
+      visitors,
+      notes,
+    });
+    check(error);
+    revalidatePath("/student/dashboard", "layout");
+    revalidatePath("/institution/dashboard", "layout");
+    return {
+      success:
+        "Your campus visit request was sent to this university. Check your dashboard for its response before travelling.",
     };
   } catch (e) {
     return failure(e);

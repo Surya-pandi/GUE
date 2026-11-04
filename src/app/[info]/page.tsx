@@ -114,11 +114,14 @@ export default async function Info({
             Questions about the platform, your account, or institution
             registration? Send an enquiry to the team.
           </p>
-          {config.email && (
-            <p>
-              Email: <a href={`mailto:${config.email}`}>{config.email}</a>
-            </p>
-          )}
+          <h2>Contact the team</h2>
+          <p>
+            General enquiries: <a href="mailto:info@guxpo.com">info@guxpo.com</a>
+            <br />
+            Director: <a href="mailto:director@guxpo.com">director@guxpo.com</a>
+            <br />
+            Phone: <a href="tel:+919942477773">+91 99424 77773</a>
+          </p>
           {s ? (
             <div className="form-card wide">
               <ActionForm action={enquiryAction} submit="Send enquiry">

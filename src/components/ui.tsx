@@ -9,10 +9,12 @@ export function Brand() {
   return (
     <Link href="/" className="brand" aria-label={`${config.name} home`}>
       {config.logo ? (
-        <span
-          className={`brand-logo-frame ${config.logo === "/images/global-university-expo.png" ? "supplied-logo" : ""}`}
-        >
-          <img className="brand-logo" src={config.logo} alt={config.name} />
+        <span className="brand-lockup">
+          <span
+            className={`brand-logo-frame ${config.logo === "/images/global-university-expo.png" ? "supplied-logo" : ""}`}
+          >
+            <img className="brand-logo" src={config.logo} alt={config.name} />
+          </span>
         </span>
       ) : (
         <span className="brand-name">
@@ -30,6 +32,10 @@ export async function Header() {
       <div className="container header-inner">
         <Brand />
         <nav className="desktop-nav" aria-label="Main navigation">
+          <span className="edition-nav-label">
+            <span className="edition-tricolour" aria-hidden="true" />
+            India Edition
+          </span>
           <Link href="/">Home</Link>
           <Link href="/how-it-works">How it works</Link>
           <Link href="/about">About</Link>
@@ -64,6 +70,10 @@ export async function Header() {
         <details className="mobile-menu">
           <summary aria-label="Open navigation">Menu</summary>
           <nav aria-label="Mobile navigation">
+            <span className="edition-nav-label">
+              <span className="edition-tricolour" aria-hidden="true" />
+              India Edition
+            </span>
             <Link href="/">Home</Link>
             <Link href="/how-it-works">How it works</Link>
             <Link href="/about">About</Link>
@@ -120,9 +130,9 @@ export function Footer() {
           <strong>Plan your journey</strong>
           <Link href="/how-it-works">How it works</Link>
           <Link href="/courses">Find your study path</Link>
-          {config.email && (
-            <a href={`mailto:${config.email}`}>{config.email}</a>
-          )}
+          <a href="mailto:info@guxpo.com">info@guxpo.com</a>
+          <a href="mailto:director@guxpo.com">director@guxpo.com</a>
+          <a href="tel:+919942477773">+91 99424 77773</a>
         </div>
       </div>
       <div className="container footer-bottom">

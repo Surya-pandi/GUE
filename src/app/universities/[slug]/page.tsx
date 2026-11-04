@@ -248,8 +248,9 @@ export default async function University({
             </Link>
           )}
           <p className="form-note">
-            Counselling is scheduled automatically from available slots. Campus
-            visits require university confirmation.
+            Counselling is scheduled automatically from available slots. The
+            university adds a Google Meet link to your dashboard. Campus visits
+            require university confirmation.
           </p>
         </aside>
       </div>
