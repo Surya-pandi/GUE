@@ -608,7 +608,7 @@ summary::-webkit-details-marker {
 .mobile-menu {
   display: none;
 }
-.mobile-edition-bar {
+.campus-mobile-edition {
   display: none;
 }
 .registration-choice {
@@ -2885,10 +2885,15 @@ tr:last-child td {
   .header-inner {
     height: 74px;
   }
-  .mobile-edition-bar {
-    display: flex;
-    justify-content: center;
-    padding: 0 20px 10px;
+  .campus-mobile-edition {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    z-index: 3;
+    display: inline-flex;
+    border-color: #ffffff80;
+    background: #ffffffed;
+    box-shadow: 0 3px 12px #102f5530;
   }
   .desktop-nav {
     display: none;

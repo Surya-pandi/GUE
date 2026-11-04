@@ -58,6 +58,10 @@ export default async function Home() {
         <div className="campus-hero-film">
           <HeroMedia />
         </div>
+        <span className="campus-mobile-edition edition-nav-label">
+          <span className="edition-tricolour" aria-hidden="true" />
+          India Edition
+        </span>
       </section>
       <section
         className="container future-section"
