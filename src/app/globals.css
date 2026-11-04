@@ -800,6 +800,18 @@ summary::-webkit-details-marker {
   font-size: 14px;
   line-height: 1.75;
 }
+.campus-admission-highlight {
+  max-width: 36ch;
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #dce8b780;
+  border-radius: 999px;
+  background: #dce8b71c;
+  color: #f2f5e8;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
 .campus-hero-link {
   display: inline-flex;
   align-items: center;

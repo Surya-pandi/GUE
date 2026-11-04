@@ -48,6 +48,9 @@ export default async function Home() {
             Find your people. Discover your campus. Make room for who you could
             become.
           </p>
+          <p className="campus-admission-highlight">
+            Admissions open from 4 April 2027 for the next 99 days.
+          </p>
           <Link className="campus-hero-link" href="/universities">
             Find your university <ArrowUpRight size={20} />
           </Link>
