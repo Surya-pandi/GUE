@@ -102,6 +102,12 @@ export async function Header() {
           </nav>
         </details>
       </div>
+      <div className="mobile-edition-bar">
+        <span className="edition-nav-label">
+          <span className="edition-tricolour" aria-hidden="true" />
+          India Edition
+        </span>
+      </div>
     </header>
   );
 }
