@@ -132,7 +132,7 @@ export function PwaInstall() {
           )}
         </div>
         <p className="pwa-dialog-note">
-          Your account and bookings need an internet connection.
+          Your account needs an internet connection.
         </p>
         <form method="dialog">
           <button className="button small" autoFocus>

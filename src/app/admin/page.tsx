@@ -47,7 +47,7 @@ export default async function AdminLogin({
             <Building2 /> University management
           </span>
           <span>
-            <Users /> Students & bookings
+            <Users /> Students
           </span>
           <span>
             <Activity /> Reports & audit history

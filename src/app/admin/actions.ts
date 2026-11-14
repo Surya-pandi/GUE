@@ -91,7 +91,7 @@ export async function adminListingAction(
     return {
       success:
         operation === "remove"
-          ? "University removed from discovery. Existing bookings and records are preserved."
+          ? "University removed from discovery. Related records are preserved."
           : "University restored. It appears automatically when setup is complete.",
     };
   } catch (error) {

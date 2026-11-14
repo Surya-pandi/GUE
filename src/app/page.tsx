@@ -9,7 +9,6 @@ import {
   Sprout,
   Scale,
   Compass,
-  Video,
   Building2,
   Check,
   MoveUpRight,
@@ -48,9 +47,11 @@ export default async function Home() {
             Find your people. Discover your campus. Make room for who you could
             become.
           </p>
-          <p className="campus-admission-highlight">
-            Admissions open from 4 April 2027 for the next 99 days.
-          </p>
+          <div className="campus-admission-highlight" aria-label="Online expo runs from 4 April to 12 July 2027, 100 days">
+            <span className="expo-date-kicker">ONLINE EXPO</span>
+            <span className="expo-date-range">4 APR <span aria-hidden="true">—</span> 12 JUL 2027</span>
+            <span className="expo-date-duration">100 DAYS</span>
+          </div>
           <Link className="campus-hero-link" href="/universities">
             Find your university <ArrowUpRight size={20} />
           </Link>
@@ -60,7 +61,7 @@ export default async function Home() {
         </div>
         <span className="campus-mobile-edition edition-nav-label">
           <span className="edition-tricolour" aria-hidden="true" />
-          India Edition
+          INDIAN EDITION
         </span>
       </section>
       <section
@@ -127,14 +128,6 @@ export default async function Home() {
                 description: "Turn what you love into what comes next.",
                 href: "/courses",
                 label: "DISCOVER COURSES",
-              },
-              {
-                number: "03",
-                icon: Video,
-                title: "A conversation away",
-                description: "Bring your questions to an admissions team.",
-                href: "/counselling",
-                label: "MEET ADMISSIONS",
               },
             ].map(({ number, icon: Icon, title, description, href, label }) => (
               <Link className="future-path" href={href} key={number}>
@@ -287,13 +280,13 @@ export default async function Home() {
           </Link>
           <Link href="/how-it-works#student-journey" className="direction-card">
             <span className="direction-top">
-              <Video size={25} />
+              <Compass size={25} />
               <span>03 / CONNECT</span>
             </span>
             <h3>What comes next?</h3>
             <p>
-              Ask the questions on your mind. Learn how to arrange a
-              conversation or a campus visit.
+              Learn how to explore university profiles, compare courses, and
+              prepare for your next step.
             </p>
             <span className="direction-link">
               Plan your next step <ArrowUpRight size={20} />
@@ -333,10 +326,10 @@ export default async function Home() {
             The spaces where your ideas will grow. There’s more to choosing a
             university than a prospectus.
           </p>
-          <p>
-            Explore institution-provided photographs and virtual tours where
-            available, then arrange a visit to see it for yourself.
-          </p>
+            <p>
+              Explore institution-provided photographs and virtual tours where
+              available to get a feel for campus life.
+            </p>
           <Link className="button" href="/universities">
             Explore campus life <ArrowUpRight size={17} />
           </Link>
@@ -358,16 +351,8 @@ export default async function Home() {
               "Students exploring their options after Class 12, their families, and university admissions teams. Register and log in to explore university profiles and use the portal.",
             ],
             [
-              "How do I book a counselling session?",
-              "Open a university profile, choose an available counselling slot, and send your questions. The institution reviews the request; your dashboard shows the confirmation and meeting link.",
-            ],
-            [
               "Does a verified profile guarantee admission?",
               "No. Verification refers to the institution review process. Eligibility, fees, and admission decisions remain with each institution. Confirm details directly before applying.",
-            ],
-            [
-              "Can I visit a university before applying?",
-              "When a university publishes campus-visit availability, you can request a time and specify your group size. Wait for confirmation before travelling.",
             ],
           ].map(([q, a]) => (
             <details key={q}>

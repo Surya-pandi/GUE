@@ -26,7 +26,7 @@ const steps = [
     number: "03",
     icon: GraduationCap,
     title: "Choose with confidence",
-    text: "Compare your shortlist, plan a campus visit, and take your next step with a clearer picture.",
+    text: "Compare your shortlist and take your next step with a clearer picture.",
   },
 ];
 

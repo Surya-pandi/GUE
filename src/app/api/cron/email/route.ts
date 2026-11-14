@@ -1,6 +1,8 @@
-import { createClient } from "@supabase/supabase-js";
+﻿import { createClient } from "@supabase/supabase-js";
+import nodemailer from "nodemailer";
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
+export const runtime = "nodejs";
 export const maxDuration = 60;
 export async function GET(request: Request) {
   const expected = process.env.CRON_SECRET;
@@ -13,26 +15,56 @@ export async function GET(request: Request) {
     !timingSafeEqual(actualBytes, expectedBytes)
   )
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const host = process.env.SMTP_HOST;
+  const port = Number(process.env.SMTP_PORT || "465");
+  const username = process.env.SMTP_USER;
+  const password = process.env.SMTP_PASS;
+  const from = process.env.EMAIL_FROM;
   if (
-    !process.env.RESEND_API_KEY ||
-    !process.env.EMAIL_FROM ||
-    !process.env.SUPABASE_SERVICE_ROLE_KEY
+    !host || !Number.isInteger(port) || port < 1 || port > 65535 ||
+    !username || !password || !from || !process.env.SUPABASE_SERVICE_ROLE_KEY
   )
     return NextResponse.json(
-      { error: "Email delivery is not configured." },
+      { error: "SMTP email delivery is not configured." },
       { status: 503 },
     );
+
+  const secure = port === 465;
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    requireTLS: !secure,
+    pool: true,
+    maxConnections: 2,
+    maxMessages: 100,
+    auth: { user: username, pass: password },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+    tls: { minVersion: "TLSv1.2" },
+  });
+  try {
+    await transporter.verify();
+  } catch {
+    transporter.close();
+    return NextResponse.json(
+      { error: "SMTP connection or authentication failed." },
+      { status: 503 },
+    );
+  }
+
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY,
     { auth: { persistSession: false, autoRefreshToken: false } },
   );
-  const { error: reminderError } = await supabase.rpc("queue_reminders");
-  if (reminderError)
-    return NextResponse.json({ error: "Reminder queue unavailable" }, { status: 503 });
   const { data, error } = await supabase.rpc("claim_emails");
-  if (error)
+  if (error) {
+    transporter.close();
     return NextResponse.json({ error: "Queue unavailable" }, { status: 503 });
+  }
   let sent = 0;
   let processed = 0;
   const started = Date.now();
@@ -42,22 +74,13 @@ export async function GET(request: Request) {
     processed++;
     let ok = false;
     try {
-      const response = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-          "Content-Type": "application/json",
-          "Idempotency-Key": `notification/${item.id}`,
-        },
-        body: JSON.stringify({
-          from: process.env.EMAIL_FROM,
-          to: [item.recipient],
-          subject: item.subject,
-          text: item.body,
-        }),
-        signal: AbortSignal.timeout(15000),
+      await transporter.sendMail({
+        from,
+        to: item.recipient,
+        subject: item.subject,
+        text: item.body,
       });
-      ok = response.ok;
+      ok = true;
     } catch {
       /* Retry using the persistent queue. */
     }
@@ -76,5 +99,6 @@ export async function GET(request: Request) {
       .eq("id", item.id);
     if (ok && !updateError) sent++;
   }
+  transporter.close();
   return NextResponse.json({ processed, sent });
 }

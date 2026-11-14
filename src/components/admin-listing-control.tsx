@@ -20,7 +20,7 @@ export function AdminListingControl({
       <p>
         {removed
           ? "Restore this university. It appears automatically if setup is complete."
-          : "Remove this university from discovery and prevent new bookings. Existing bookings, accounts, and documents will be kept."}
+          : "Remove this university from discovery. Existing accounts and documents will be kept."}
       </p>
       <ActionForm
         action={adminListingAction}

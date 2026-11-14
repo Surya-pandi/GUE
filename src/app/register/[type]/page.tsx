@@ -39,7 +39,7 @@ export default async function Register({
         <p>
           {institution
             ? "Create your representative account, submit your university, and complete verification before your profile becomes public."
-            : "Register to access GLOBAL UNIVERSITY EXPO, explore universities, save your shortlist, and plan a campus visit."}
+            : "Register to access GLOBAL UNIVERSITY EXPO, explore universities, and save your shortlist."}
         </p>
         {!s && (
           <p className="form-note">

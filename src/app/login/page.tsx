@@ -56,8 +56,7 @@ export default async function Login({
             </span>
             <h2>Student</h2>
             <p>
-              Access your saved universities, counselling requests, and campus
-              visits.
+              Access your saved universities, profile, and account updates.
             </p>
             <span className="registration-option-action">
               Student login <ArrowRight size={18} aria-hidden="true" />
@@ -73,7 +72,7 @@ export default async function Login({
             <h2>University</h2>
             <p>
               Access your university profile, courses, student enquiries, and
-              bookings.
+              enquiries.
             </p>
             <span className="registration-option-action">
               University login <ArrowRight size={18} aria-hidden="true" />

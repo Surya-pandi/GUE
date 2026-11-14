@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AboutPage } from "@/components/about-page";
 import { notFound } from "next/navigation";
-import { Compass, Video, Building2 } from "lucide-react";
+import { Compass, Building2 } from "lucide-react";
 import { PageTitle, Field, Textarea } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { enquiryAction } from "@/app/actions";
@@ -10,7 +10,6 @@ import { session } from "@/lib/auth";
 const titles: Record<string, string> = {
   about: "About Global University Expo",
   "for-institutions": "Connect with your future students.",
-  counselling: "Big questions deserve a real conversation.",
   contact: "Let’s talk.",
   privacy: "Your information, handled with care.",
   terms: "A few things to know.",
@@ -44,14 +43,14 @@ export default async function Info({
                 "Publish course information, facilities, campus photographs, and admissions details after verification.",
               ],
               [
-                Video,
+                Compass,
                 "Make space for conversations",
-                "Set counselling availability, review student questions, and share confirmed meeting details securely.",
+                "Manage your institution profile and enquiries from one dashboard.",
               ],
               [
-                Compass,
+                Building2,
                 "Welcome future students",
-                "Publish visit times, manage capacity, and keep students informed of their booking status.",
+                "Show future students what makes your university unique.",
               ],
             ].map(([Icon, t, d]) => {
               const I = Icon as typeof Building2;
@@ -70,7 +69,7 @@ export default async function Info({
               Register an account, submit official institution details, and
               complete your profile with courses and campus photos. An
               administrator reviews your application before public publication.
-              You can manage courses, availability, enquiries, and staff access
+              You can manage courses, enquiries, and staff access
               from your dashboard.
             </p>
             <Link href="/register/institution" className="button">
@@ -78,35 +77,6 @@ export default async function Info({
             </Link>
           </div>
         </>
-      )}
-      {info === "counselling" && (
-        <div className="prose">
-          <p>
-            Speak directly with an institution’s admissions team about courses,
-            eligibility, published fees, scholarships, or campus life.
-          </p>
-          <h2>Choose a university. Bring your questions.</h2>
-          <ol>
-            <li>Explore universities and open a profile that interests you.</li>
-            <li>
-              Select an available counselling slot and add your questions.
-            </li>
-            <li>Wait for the institution to confirm your request.</li>
-            <li>
-              Find the external meeting link in your private student dashboard.
-            </li>
-          </ol>
-          <h2>Before your conversation</h2>
-          <p>
-            Make a short list of questions and confirm admission requirements
-            directly. Counselling does not guarantee a place. Sessions use
-            institution-provided external meeting links; you may need the
-            meeting provider’s app or browser support.
-          </p>
-          <Link className="button" href="/universities">
-            Find a university to talk to →
-          </Link>
-        </div>
       )}
       {info === "contact" && (
         <div className="prose">
@@ -159,15 +129,14 @@ export default async function Info({
           <h2>What the platform stores</h2>
           <p>
             Your account name, email, optional profile preferences, saved
-            institutions, enquiries, and bookings help deliver the service.
+            institutions and enquiries help deliver the service.
             Institutions also provide official contact details, program
             information, and verification documents.
           </p>
           <h2>Who can access it</h2>
           <p>
-            Your student profile and bookings are private. Institution
-            representatives can access bookings and enquiries for their
-            institution when their permissions allow it. Authorized
+            Your student profile is private. Institution representatives can
+            access enquiries for their institution when their permissions allow it. Authorized
             administrators review institutions and operate the platform. Public
             institution information is visible to visitors.
           </p>
@@ -176,8 +145,8 @@ export default async function Info({
             Supabase provides authentication, database, and file storage.
             Transactional email uses the configured email provider. Session
             cookies keep you signed in; browser storage remembers comparison
-            selections. Opening an external map, tour, or meeting link is
-            subject to that provider’s policies.
+            selections. Opening an external map or tour is subject to that
+            provider policies.
           </p>
           <h2>Your choices</h2>
           <p>
@@ -190,7 +159,7 @@ export default async function Info({
           <p>
             Discuss registration and sharing your details with a parent or
             guardian. Do not include identity documents, health information, or
-            other sensitive details in booking notes. Operator-specific consent
+            other sensitive details in enquiries. Operator-specific consent
             and retention requirements must be finalized before launch.
           </p>
         </div>
@@ -198,7 +167,7 @@ export default async function Info({
       {info === "terms" && (
         <div className="prose">
           <p>
-            {config.name} is a discovery and booking platform. It does not make
+            {config.name} is a university discovery platform. It does not make
             admission decisions or award qualifications. Operator details,
             applicable jurisdiction, and final legal terms must be completed
             before public launch.
@@ -209,14 +178,6 @@ export default async function Info({
             Confirm current information directly before applying or paying any
             fees. A reviewed profile is not a guarantee of quality,
             accreditation, availability, or admission.
-          </p>
-          <h2>Bookings and cancellations</h2>
-          <p>
-            Requests remain pending until confirmed. Changes are subject to the
-            configured cancellation window shown in your dashboard. A
-            rescheduling request keeps your existing capacity reserved until the
-            institution responds; book a replacement only after the original is
-            cancelled or rejected.
           </p>
           <h2>Account responsibilities</h2>
           <p>

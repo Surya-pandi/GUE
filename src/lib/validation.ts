@@ -33,11 +33,6 @@ export function safeExternal(
     return null;
   }
 }
-export const meetingHosts = [
-  "meet.google.com",
-  "zoom.us",
-  "teams.microsoft.com",
-];
 export const tourHosts = [
   "www.google.com",
   "maps.google.com",

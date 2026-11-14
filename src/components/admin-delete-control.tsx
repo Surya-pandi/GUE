@@ -20,8 +20,8 @@ export function AdminDeleteControl({
       <p>
         <strong>{name}</strong> will be permanently deleted.{" "}
         {kind === "institution"
-          ? "This deletes its courses, bookings, enquiries, staff links, and uploaded files. The institution owner’s login account is kept."
-          : "This deletes the student’s login account, profile, bookings, saved universities, notifications, and uploaded avatar."}{" "}
+          ? "This deletes its courses, enquiries, staff links, and uploaded files. The institution owner’s login account is kept."
+          : "This deletes the student’s login account, profile, saved universities, notifications, and uploaded avatar."}{" "}
         This cannot be undone. An administrative audit record is retained.
       </p>
       <ActionForm action={adminDeleteAction} submit="Permanently delete">

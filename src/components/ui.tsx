@@ -4,6 +4,7 @@ import { config } from "@/lib/config";
 import { session } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
 import { PwaInstall } from "@/components/pwa-install";
+import { NotificationPopups } from "@/components/notification-popups";
 import { PasswordField } from "@/components/password-field";
 export function Brand() {
   return (
@@ -34,7 +35,7 @@ export async function Header() {
         <nav className="desktop-nav" aria-label="Main navigation">
           <span className="edition-nav-label">
             <span className="edition-tricolour" aria-hidden="true" />
-            India Edition
+            INDIAN EDITION
           </span>
           <Link href="/">Home</Link>
           <Link href="/how-it-works">How it works</Link>
@@ -72,7 +73,7 @@ export async function Header() {
           <nav aria-label="Mobile navigation">
             <span className="edition-nav-label">
               <span className="edition-tricolour" aria-hidden="true" />
-              India Edition
+              INDIAN EDITION
             </span>
             <Link href="/">Home</Link>
             <Link href="/how-it-works">How it works</Link>
@@ -102,6 +103,12 @@ export async function Header() {
           </nav>
         </details>
       </div>
+      {s && s.profile.role !== "super_admin" && (
+        <NotificationPopups
+          userId={s.user.id}
+          notificationsHref={s.profile.role === "student" ? "/student/dashboard/notifications" : "/institution/dashboard/notifications"}
+        />
+      )}
     </header>
   );
 }
@@ -118,7 +125,6 @@ export function Footer() {
           <Link href="/universities">Explore universities</Link>
           <Link href="/courses">Explore courses</Link>
           <Link href="/compare">Compare universities</Link>
-          <Link href="/counselling">Counselling</Link>
         </div>
         <div>
           <strong>Get to know us</strong>

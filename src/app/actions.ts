@@ -15,12 +15,17 @@ import {
   password,
   safeRedirect,
   safeExternal,
-  meetingHosts,
   tourHosts,
   uuid,
 } from "@/lib/validation";
 import type { ActionState } from "@/components/action-form";
 const text = (f: FormData, key: string) => String(f.get(key) || "").trim();
+function timestampWithTimezone(f: FormData, key: string, message: string) {
+  const value = text(f, key);
+  if (!/(Z|[+-]\d{2}:\d{2})$/.test(value) || !Number.isFinite(new Date(value).getTime()))
+    throw new Error(message);
+  return value;
+}
 function failure(error: unknown): ActionState {
   if (isConnectionFailure(error)) return { error: connectionMessage };
   if (error instanceof z.ZodError)
@@ -281,10 +286,6 @@ export async function manageAction(
           );
       }
     }
-    if (operation === "staff") {
-      email.parse(payload.email);
-      payload.permissions = f.getAll("permissions");
-    }
     if (operation === "slot") {
       for (const key of ["starts_at", "ends_at"]) {
         if (!/(Z|[+-]\d{2}:\d{2})$/.test(text(f, key)))
@@ -296,6 +297,17 @@ export async function manageAction(
       }
       if (String(payload.starts_at) >= String(payload.ends_at))
         throw new Error("End time must be after start time.");
+      if (
+        text(f, "kind") === "counselling" &&
+        new Date(String(payload.ends_at)).getTime() -
+          new Date(String(payload.starts_at)).getTime() !==
+          60 * 60 * 1000
+      )
+        throw new Error("Online counselling availability must be exactly 60 minutes.");
+    }
+    if (operation === "staff") {
+      email.parse(payload.email);
+      payload.permissions = f.getAll("permissions");
     }
     if (operation === "tour" && !safeExternal(text(f, "tour_url"), tourHosts))
       throw new Error("Use a Google Maps, YouTube, or Matterport HTTPS link.");
@@ -329,28 +341,196 @@ export async function weeklyCounsellingAvailabilityAction(
   ]);
   try {
     const institution = uuid.parse(text(f, "institution_id"));
-    const weekdays = z
-      .array(z.coerce.number().int().min(1).max(7))
-      .min(1)
-      .max(7)
-      .parse(f.getAll("weekdays"));
+    const weekdays = z.array(z.coerce.number().int().min(1).max(7)).min(1).max(7).parse(f.getAll("weekdays"));
     const startTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).parse(text(f, "start_time"));
     const endTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).parse(text(f, "end_time"));
-    const duration = z.coerce.number().int().min(15).max(120).parse(text(f, "duration_minutes"));
     const weeks = z.coerce.number().int().min(1).max(8).parse(text(f, "weeks"));
     const { data, error } = await supabase.rpc("add_weekly_counselling_slots", {
       institution,
       weekdays: [...new Set(weekdays)],
       starts_at_local: startTime,
       ends_at_local: endTime,
-      duration_minutes: duration,
+      duration_minutes: 60,
       weeks,
     });
     check(error);
     revalidatePath("/institution/dashboard", "layout");
-    return {
-      success: `${data || 0} counselling slots added over the next ${weeks} week${weeks === 1 ? "" : "s"}. You can close individual dates below.`,
-    };
+    return { success: `${data || 0} counselling times added for the next ${weeks} week${weeks === 1 ? "" : "s"}.` };
+  } catch (e) {
+    return failure(e);
+  }
+}
+export async function weeklyCampusVisitAvailabilityAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser([
+    "institution_owner",
+    "institution_staff",
+    "super_admin",
+  ]);
+  try {
+    const institution = uuid.parse(text(f, "institution_id"));
+    const weekdays = z.array(z.coerce.number().int().min(1).max(7)).min(1).max(7).parse(f.getAll("weekdays"));
+    const opensAt = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).parse(text(f, "opens_at"));
+    const closesAt = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).parse(text(f, "closes_at"));
+    const capacity = z.coerce.number().int().min(1).max(200).parse(text(f, "capacity"));
+    const weeks = z.coerce.number().int().min(1).max(8).parse(text(f, "weeks"));
+    const { data, error } = await supabase.rpc("add_weekly_campus_visit_slots", {
+      institution,
+      weekdays: [...new Set(weekdays)],
+      opens_at_local: opensAt,
+      closes_at_local: closesAt,
+      capacity,
+      weeks,
+    });
+    check(error);
+    revalidatePath("/institution/dashboard", "layout");
+    return { success: `${data || 0} campus-visit windows added for the next ${weeks} week${weeks === 1 ? "" : "s"}.` };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+export async function removeAvailabilitySlotAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser([
+    "institution_owner",
+    "institution_staff",
+    "super_admin",
+  ]);
+  try {
+    const institution = uuid.parse(text(f, "institution_id"));
+    const slot = uuid.parse(text(f, "id"));
+    const kind = z.enum(["counselling", "visit"]).parse(text(f, "kind"));
+    const { error } = await supabase.rpc("remove_availability_slot", {
+      institution,
+      slot,
+      kind,
+    });
+    check(error);
+    revalidatePath("/institution/dashboard", "layout");
+    return { success: "Availability time removed." };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+export async function requestCampusVisitAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser(["student"]);
+  try {
+    const institution = uuid.parse(text(f, "institution_id"));
+    const requestedStartsAt = timestampWithTimezone(f, "requested_starts_at", "Choose a valid campus visit time.");
+    const visitors = z.coerce.number().int().min(1).max(10).parse(text(f, "visitors"));
+    const notes = z.string().max(2000).parse(text(f, "notes"));
+    const { error } = await supabase.rpc("request_campus_visit", {
+      institution,
+      requested_starts_at: requestedStartsAt,
+      visitors,
+      notes,
+    });
+    check(error);
+    revalidatePath("/student/dashboard", "layout");
+    revalidatePath("/institution/dashboard", "layout");
+  } catch (e) {
+    return failure(e);
+  }
+  redirect("/student/dashboard/visits");
+}
+
+export async function requestCounsellingAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser(["student"]);
+  try {
+    const institution = uuid.parse(text(f, "institution_id"));
+    const requestedStartsAt = timestampWithTimezone(f, "requested_starts_at", "Choose a valid counselling time.");
+    const notes = z.string().max(2000).parse(text(f, "notes"));
+    const { error } = await supabase.rpc("request_counselling_slot", {
+      institution,
+      requested_starts_at: requestedStartsAt,
+      notes,
+    });
+    check(error);
+    revalidatePath("/student/dashboard", "layout");
+    revalidatePath("/institution/dashboard", "layout");
+  } catch (e) {
+    return failure(e);
+  }
+  redirect("/student/dashboard/counselling");
+}
+
+export async function confirmCounsellingAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser([
+    "institution_owner",
+    "institution_staff",
+    "super_admin",
+  ]);
+  try {
+    const booking = uuid.parse(text(f, "booking_id"));
+    const newSlotValue = text(f, "new_slot");
+    const newSlot = newSlotValue ? uuid.parse(newSlotValue) : null;
+    const { error } = await supabase.rpc("change_booking", {
+      kind: "counselling",
+      booking,
+      decision: "confirmed",
+      response: "",
+      new_slot: newSlot,
+    });
+    check(error);
+    revalidatePath("/institution/dashboard", "layout");
+    revalidatePath("/student/dashboard", "layout");
+    return { success: newSlot
+      ? "Counselling session confirmed at the new time. The student has been emailed and notified."
+      : "Counselling session confirmed at the requested time. The student has been emailed and notified." };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+export async function decideCampusVisitAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser([
+    "institution_owner",
+    "institution_staff",
+    "super_admin",
+  ]);
+  try {
+    const booking = uuid.parse(text(f, "booking_id"));
+    const decision = z.enum(["confirmed", "rejected"]).parse(text(f, "decision"));
+    const { error } = await supabase.rpc("decide_campus_visit", { booking, decision });
+    check(error);
+    revalidatePath("/institution/dashboard", "layout");
+    revalidatePath("/student/dashboard", "layout");
+    return { success: decision === "confirmed" ? "Visit confirmed. The student has been emailed." : "Visit request declined. The student has been emailed." };
+  } catch (e) {
+    return failure(e);
+  }
+}
+
+export async function studentConfirmCampusVisitAction(
+  _: ActionState,
+  f: FormData,
+): Promise<ActionState> {
+  const { supabase } = await requireUser(["student"]);
+  try {
+    const booking = uuid.parse(text(f, "booking_id"));
+    const { error } = await supabase.rpc("student_confirm_campus_visit", { booking });
+    check(error);
+    revalidatePath("/student/dashboard", "layout");
+    revalidatePath("/institution/dashboard", "layout");
+    return { success: "Your attendance is confirmed." };
   } catch (e) {
     return failure(e);
   }
@@ -503,124 +683,6 @@ export async function finishUniversitySetupAction(
   redirect(`/institution/dashboard?institution=${institution}&setup=complete`);
 }
 
-export async function autoCounsellingAction(
-  _: ActionState,
-  f: FormData,
-): Promise<ActionState> {
-  const { supabase } = await requireUser(["student"]);
-  try {
-    const institution = uuid.parse(text(f, "institution"));
-    const date = z.iso.date().parse(text(f, "date"));
-    const notes = z.string().max(2000).parse(text(f, "notes"));
-    const { error } = await supabase.rpc("auto_book_counselling", {
-      institution, requested_date: date, notes,
-    });
-    check(error);
-    revalidatePath("/student/dashboard", "layout");
-    revalidatePath("/institution/dashboard", "layout");
-  } catch (e) {
-    return failure(e);
-  }
-  redirect("/student/dashboard/counselling");
-}
-
-export async function bookAction(
-  _: ActionState,
-  f: FormData,
-): Promise<ActionState> {
-  const { supabase } = await requireUser(["student"]);
-  try {
-    const kind = z.enum(["counselling", "visit"]).parse(text(f, "kind"));
-    const slot = uuid.parse(text(f, "slot"));
-    const notes = z.string().max(2000).parse(text(f, "notes"));
-    const visitors = z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(10)
-      .parse(text(f, "visitors") || 1);
-    const { error } = await supabase.rpc("book_slot", {
-      kind,
-      slot,
-      notes,
-      visitors,
-    });
-    check(error);
-    revalidatePath("/student/dashboard", "layout");
-    return {
-      success:
-        "Your request has been sent. Check your dashboard for confirmation before joining or travelling.",
-    };
-  } catch (e) {
-    return failure(e);
-  }
-}
-export async function requestCampusVisitAction(
-  _: ActionState,
-  f: FormData,
-): Promise<ActionState> {
-  const { supabase } = await requireUser(["student"]);
-  try {
-    const institution = uuid.parse(text(f, "institution"));
-    const startsAt = new Date(text(f, "starts_at"));
-    if (!Number.isFinite(startsAt.getTime()))
-      throw new Error("Choose a valid visit date and time.");
-    const visitors = z.coerce.number().int().min(1).max(10).parse(text(f, "visitors"));
-    const notes = z.string().max(2000).parse(text(f, "notes"));
-    const { error } = await supabase.rpc("request_campus_visit", {
-      institution,
-      requested_starts_at: startsAt.toISOString(),
-      visitors,
-      notes,
-    });
-    check(error);
-    revalidatePath("/student/dashboard", "layout");
-    revalidatePath("/institution/dashboard", "layout");
-    return {
-      success:
-        "Your campus visit request was sent to this university. Check your dashboard for its response before travelling.",
-    };
-  } catch (e) {
-    return failure(e);
-  }
-}
-export async function changeBookingAction(
-  _: ActionState,
-  f: FormData,
-): Promise<ActionState> {
-  const { supabase } = await requireUser();
-  try {
-    const kind = z.enum(["counselling", "visit"]).parse(text(f, "kind"));
-    const booking = uuid.parse(text(f, "booking"));
-    const decision = z
-      .enum([
-        "confirmed",
-        "rejected",
-        "cancelled",
-        "completed",
-        "no_show",
-        "reschedule_requested",
-      ])
-      .parse(text(f, "decision"));
-    const meeting = text(f, "meeting");
-    if (meeting && !safeExternal(meeting, meetingHosts))
-      throw new Error(
-        "Use an approved Google Meet, Zoom, or Microsoft Teams link.",
-      );
-    const { error } = await supabase.rpc("change_booking", {
-      kind,
-      booking,
-      decision,
-      response: text(f, "response"),
-      meeting,
-    });
-    check(error);
-    revalidatePath("/", "layout");
-    return { success: "Booking updated." };
-  } catch (e) {
-    return failure(e);
-  }
-}
 export async function enquiryAction(
   _: ActionState,
   f: FormData,

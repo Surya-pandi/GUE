@@ -4,9 +4,8 @@ import { redirect, notFound } from "next/navigation";
 import {
   LayoutDashboard,
   Heart,
-  GitCompareArrows,
-  Video,
   CalendarDays,
+  GitCompareArrows,
   Bell,
   UserRound,
   Settings,
@@ -16,9 +15,9 @@ import {
   Users,
   FileCheck,
   MessageSquare,
-  ChartNoAxesCombined,
   ScrollText,
   ShieldCheck,
+  CreditCard,
   ArrowUpRight,
   LogOut,
   Archive,
@@ -28,10 +27,10 @@ import { PageTitle, Empty, Field, Select, Textarea } from "@/components/ui";
 import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/interactive";
 import { UniversityCard } from "@/components/university-card";
-import { manageAction, changeBookingAction, logoutAction } from "@/app/actions";
+import { manageAction, logoutAction } from "@/app/actions";
 import { streams, facilities } from "@/lib/config";
 import { Params, scalar, Institution } from "@/lib/data";
-import { safeExternal, meetingHosts, uuid } from "@/lib/validation";
+import { safeExternal, uuid } from "@/lib/validation";
 import { CourseEditor } from "@/components/course-editor";
 import { ScheduleForm } from "@/components/schedule-form";
 import { UploadForm } from "@/components/upload-form";
@@ -47,6 +46,12 @@ import {
 } from "@/app/actions";
 import { AdminListingControl } from "@/components/admin-listing-control";
 import { AdminDeleteControl } from "@/components/admin-delete-control";
+import { RazorpayPlanButton } from "@/components/razorpay-plan-button";
+import {
+  confirmCounsellingAction,
+  decideCampusVisitAction,
+  studentConfirmCampusVisitAction,
+} from "@/app/actions";
 import {
   adminLogoutAction,
   retryStorageCleanupAction,
@@ -55,26 +60,14 @@ type Role = "student" | "institution" | "admin";
 type ManagedInstitution = Institution & {
   verification_notes: string;
   owner_user_id: string;
-};
-type Booking = {
-  id: string;
-  student_id: string;
-  status: string;
-  visitor_count?: number;
-  meeting_url?: string;
-  student_enquiry?: string;
-  student_notes?: string;
-  institution_response?: string;
-  institutions?: { name: string };
-  campus_visit_slots?: { starts_at: string; ends_at: string };
-  counselling_slots?: { starts_at: string; ends_at: string };
+  subscription_expires_at: string | null;
 };
 const menus = {
   student: [
     ["", "Overview", LayoutDashboard],
     ["/universities", "Explore universities", BookOpen],
     ["saved", "Saved universities", Heart],
-    ["counselling", "Counselling bookings", Video],
+    ["counselling", "Counselling sessions", CalendarDays],
     ["visits", "Campus visits", CalendarDays],
     ["notifications", "Notifications", Bell],
     ["profile", "My profile", UserRound],
@@ -86,12 +79,12 @@ const menus = {
     ["courses", "Courses", BookOpen],
     ["gallery", "Gallery & tours", Image],
     ["schedule", "Availability", CalendarDays],
-    ["counselling", "Counselling bookings", Video],
-    ["visits", "Campus visits", CalendarDays],
+    ["counselling-requests", "Counselling requests", CalendarDays],
+    ["visit-requests", "Visit requests", CalendarDays],
     ["enquiries", "Enquiries", MessageSquare],
-    ["reports", "Reports", ChartNoAxesCombined],
     ["staff", "Staff management", Users],
     ["notifications", "Notifications", Bell],
+    ["billing", "Plan & billing", CreditCard],
     ["settings", "Account settings", Settings],
   ],
   admin: [
@@ -100,11 +93,8 @@ const menus = {
     ["institutions", "Institutions", Building2],
     ["removed", "Removed universities", Archive],
     ["students", "Students", Users],
-    ["counselling", "Counselling bookings", Video],
-    ["visits", "Campus visits", CalendarDays],
     ["catalog", "Course catalog", BookOpen],
     ["enquiries", "Enquiries", MessageSquare],
-    ["reports", "Reports & exports", ChartNoAxesCombined],
     ["audit", "Audit logs", ScrollText],
     ["settings", "Platform settings", Settings],
   ],
@@ -182,6 +172,14 @@ export async function Dashboard({
       candidates.find((i) => i.owner_user_id === user.id) ||
       candidates[0] ||
       null) as ManagedInstitution | null;
+    if (
+      institution &&
+      section !== "billing" &&
+      (!institution.subscription_expires_at ||
+        new Date(institution.subscription_expires_at).getTime() <= Date.now())
+    ) {
+      redirect(`/institution/dashboard/billing?institution=${institution.id}`);
+    }
   }
   const page = Math.max(1, Math.min(10000, Number(scalar(p, "page")) || 1));
   const start = (page - 1) * 20;
@@ -234,22 +232,47 @@ export async function Dashboard({
     content = (
       <>
         <Empty title="Your institution’s story starts here">
-          Submit an application to begin creating your profile and managing
-          availability.
+          Submit an application to begin creating your university profile.
         </Empty>
         <Link href="/register/institution" className="button">
           Register an institution
         </Link>
       </>
     );
+  } else if (role === "institution" && section === "billing") {
+    const expiry = institution?.subscription_expires_at
+      ? new Date(institution.subscription_expires_at)
+      : null;
+    const remainingDays = expiry
+      ? Math.max(0, Math.ceil((expiry.getTime() - Date.now()) / 86_400_000))
+      : 0;
+    const canPurchase = Boolean(
+      institution &&
+        institution.owner_user_id === user.id &&
+        profile.role === "institution_owner",
+    );
+    content = (
+      <section className="record plan-billing-card">
+        <span className="pill">UNIVERSITY PLAN</span>
+        <h2>{institution?.name || "Your university"}</h2>
+        <p>
+          {remainingDays > 0 && expiry
+            ? `Your plan is active for ${remainingDays} more ${remainingDays === 1 ? "day" : "days"}, through ${new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(expiry)}.`
+            : "Activate the 100-day plan to publish your university listing and use the university dashboard."}
+        </p>
+        {institution && canPurchase ? (
+          <RazorpayPlanButton institutionId={institution.id} />
+        ) : institution ? (
+          <p className="alert">
+            Ask the institution owner to purchase or renew the university plan.
+          </p>
+        ) : null}
+      </section>
+    );
   } else if (section === "") {
     let counts: { label: string; value: number }[] = [];
     if (role === "student") {
-      for (const [table, label] of [
-        ["saved_institutions", "Saved universities"],
-        ["counselling_bookings", "Counselling requests"],
-        ["campus_visit_bookings", "Campus visit requests"],
-      ]) {
+      for (const [table, label] of [["saved_institutions", "Saved universities"]]) {
         const { count, error } = await supabase
           .from(table)
           .select("id", { count: "exact", head: true })
@@ -258,11 +281,7 @@ export async function Dashboard({
         counts.push({ label, value: count || 0 });
       }
     } else if (role === "institution") {
-      for (const [table, label] of [
-        ["courses", "Listed courses"],
-        ["counselling_bookings", "Counselling requests"],
-        ["campus_visit_bookings", "Campus visit requests"],
-      ]) {
+      for (const [table, label] of [["courses", "Listed courses"]]) {
         const { count, error } = await supabase
           .from(table)
           .select("id", { count: "exact", head: true })
@@ -274,8 +293,6 @@ export async function Dashboard({
       for (const [table, label] of [
         ["profiles", "Registered students"],
         ["institutions", "Institution applications"],
-        ["counselling_bookings", "Counselling requests"],
-        ["campus_visit_bookings", "Campus visit requests"],
       ]) {
         let q = supabase
           .from(table)
@@ -301,18 +318,6 @@ export async function Dashboard({
         });
       }
     }
-    let upcoming = supabase
-      .from("counselling_bookings")
-      .select("id,starts_at,status,institutions(name)")
-      .in("status", ["pending", "confirmed", "reschedule_requested"])
-      .gt("starts_at", new Date().toISOString())
-      .order("starts_at")
-      .limit(5);
-    if (role === "student") upcoming = upcoming.eq("student_id", user.id);
-    if (role === "institution")
-      upcoming = upcoming.eq("institution_id", instId);
-    const { data: bookings, error } = await upcoming;
-    check(error);
     content = (
       <>
         {role !== "admin" && (
@@ -322,15 +327,15 @@ export async function Dashboard({
               <h2>{role === "student" ? "Your future starts with a little discovery." : "Great conversations start here."}</h2>
               <p>{role === "student"
                 ? "Find universities you love, compare your options, and connect with an admissions team."
-                : "Keep your university profile fresh and make time for your next students."}</p>
-              <Link className="button" href={role === "student" ? "/universities" : `${base}/schedule?institution=${instId}`}>
-                {role === "student" ? "Explore universities" : "Manage availability"} <ArrowUpRight size={18} />
+                : "Keep your university profile, courses, and campus information up to date."}</p>
+              <Link className="button" href={role === "student" ? "/universities" : `${base}/profile?institution=${instId}`}>
+                {role === "student" ? "Explore universities" : "Manage university profile"} <ArrowUpRight size={18} />
               </Link>
             </div>
             <div className="workspace-welcome-note">
-              {role === "student" ? <BookOpen size={32} /> : <CalendarDays size={32} />}
-              <strong>{role === "student" ? "One step at a time" : "Make room to connect"}</strong>
-              <p>{role === "student" ? "Save your favourites. Ask your questions. Find your fit." : "Published counselling slots can be booked automatically by students."}</p>
+              {role === "student" ? <BookOpen size={32} /> : <Building2 size={32} />}
+              <strong>{role === "student" ? "One step at a time" : "Your admissions workspace"}</strong>
+              <p>{role === "student" ? "Save your favourites. Compare options. Find your fit." : "Share clear, current information with prospective students."}</p>
             </div>
           </section>
         )}
@@ -362,16 +367,16 @@ export async function Dashboard({
             <p>
               {institution.verification_notes ||
                 (institution.verification_status === "approved"
-                  ? "Your university is published. Keep your courses, photos, and availability up to date."
+                  ? "Your university is published. Keep your courses and photos up to date."
                   : "Complete setup to publish your university automatically.")}
             </p>
           </div>
         )}
         <div className="metrics">
-          {counts.map((c, index) => role !== "admin" ? (
+          {counts.map((c) => role !== "admin" ? (
             <Link key={c.label} className="metric workspace-metric"
-              href={`${base}/${[role === "student" ? "saved" : "courses", "counselling", "visits"][index]}${role === "institution" ? `?institution=${instId}` : ""}`}>
-              <span className="workspace-metric-top">{[<BookOpen key="courses" size={19} />, <Video key="video" size={19} />, <CalendarDays key="visits" size={19} />][index]}<ArrowUpRight size={16} /></span>
+              href={role === "student" ? `${base}/saved` : `${base}/courses?institution=${instId}`}>
+              <span className="workspace-metric-top">{role === "student" ? <Heart size={19} /> : <BookOpen size={19} />}<ArrowUpRight size={16} /></span>
               <strong>{c.value}</strong>
               <span>{c.label}</span>
               <small>View details</small>
@@ -388,7 +393,7 @@ export async function Dashboard({
             {(role === "student" ? [
               { title: "Compare your shortlist", text: "See your options side by side.", href: "/compare", icon: GitCompareArrows },
               { title: "Build your profile", text: "Keep your details up to date.", href: `${base}/profile`, icon: UserRound },
-              { title: "Stay in the loop", text: "Read your booking and account updates.", href: `${base}/notifications`, icon: Bell },
+              { title: "Stay in the loop", text: "Read your account updates.", href: `${base}/notifications`, icon: Bell },
             ] : [
               { title: "University profile", text: "Help students get to know you.", href: `${base}/profile?institution=${instId}`, icon: Building2 },
               { title: "Courses & fees", text: "Keep your programmes and fees current.", href: `${base}/courses?institution=${instId}`, icon: BookOpen },
@@ -412,55 +417,8 @@ export async function Dashboard({
               <span>View registered student accounts</span>
               <ArrowUpRight />
             </Link>
-            <Link href={`${base}/reports`}>
-              <ChartNoAxesCombined />
-              <strong>Platform reports</strong>
-              <span>Filter activity and export records</span>
-              <ArrowUpRight />
-            </Link>
           </div>
         )}
-        <h2>Upcoming counselling</h2>
-        {bookings?.length ? (
-          bookings.map((b) => (
-            <div className="record" key={b.id}>
-              <div className="record-top">
-                <h3>
-                  {(b.institutions as unknown as { name: string })?.name ||
-                    "Institution booking"}
-                </h3>
-                <Status value={b.status} />
-              </div>
-              <p>
-                <LocalTime value={b.starts_at} />
-              </p>
-              <Link className="text-link" href={`${base}/counselling${role === "institution" ? `?institution=${instId}` : ""}`}>
-                View booking →
-              </Link>
-            </div>
-          ))
-        ) : (
-          <Empty title="No upcoming conversations" icon="compass">
-            {role === "student"
-              ? "Explore a university and request a session when you’re ready."
-              : "Upcoming counselling requests will appear here."}
-          </Empty>
-        )}
-        <Link
-          className="text-link"
-          href={
-            role === "student"
-              ? "/universities"
-              : `${base}/${role === "admin" ? "applications" : `schedule?institution=${instId}`}`
-          }
-        >
-          {role === "student"
-            ? "Explore universities"
-            : role === "admin"
-              ? "Review institution applications"
-              : "Manage available times"}{" "}
-          →
-        </Link>
       </>
     );
   } else if (section === "saved") {
@@ -580,7 +538,7 @@ export async function Dashboard({
               name="email_notifications"
               defaultChecked={profile.email_notifications}
             />
-            Send me booking and account update emails
+            Send me account update emails
           </label>
         </ActionForm>
       </div>
@@ -696,249 +654,189 @@ export async function Dashboard({
         ))}
       </>
     );
-  } else if (section === "schedule") {
-    const [{ data: counselling, error: e1 }, { data: visits, error: e2 }] =
-      await Promise.all([
-        supabase
-          .from("counselling_slots")
-          .select("*")
-          .eq("institution_id", instId)
-          .gt("ends_at", new Date().toISOString())
-          .order("starts_at")
-          .limit(100),
-        supabase
-          .from("campus_visit_slots")
-          .select("*")
-          .eq("institution_id", instId)
-          .gt("ends_at", new Date().toISOString())
-          .order("starts_at")
-          .limit(100),
-      ]);
-    check(e1);
-    check(e2);
-    content = (
-      <>
-        <ScheduleForm institutionId={instId} />
-        {[
-          ...(counselling || []).map((x) => ({ ...x, kind: "counselling" })),
-          ...(visits || []).map((x) => ({ ...x, kind: "visit" })),
-        ].map((slot) => (
-          <div className="record" key={slot.id}>
-            <h3>
-              {slot.kind === "visit" ? "Campus visit" : "Counselling"} ·{" "}
-              <LocalTime value={slot.starts_at} />
-            </h3>
-            <p>
-              {slot.capacity} capacity · {slot.status}
-            </p>
-            {slot.status === "open" && (
-              <ActionForm action={manageAction} submit="Close to new bookings">
-                <Hidden
-                  values={{
-                    operation: "close_slot",
-                    ...instHidden,
-                    id: slot.id,
-                    kind: slot.kind,
-                  }}
-                />
-              </ActionForm>
-            )}
-          </div>
-        ))}
-      </>
-    );
-  } else if (section === "counselling" || section === "visits") {
-    const kind = section === "visits" ? "visit" : "counselling";
-    const table =
-      kind === "visit" ? "campus_visit_bookings" : "counselling_bookings";
-    let query = supabase
-      .from(table)
-      .select(
-        "*,institutions(name)," +
-          (kind === "visit"
-            ? "campus_visit_slots(starts_at,ends_at)"
-            : "counselling_slots(starts_at,ends_at)"),
-        { count: "exact" },
-      );
-    if (role === "student") query = query.eq("student_id", user.id);
-    if (role === "institution") query = query.eq("institution_id", instId);
-    if (scalar(p, "status")) query = query.eq("status", scalar(p, "status"));
-    const { data, count, error } = await query
-      .order("created_at", { ascending: false })
-      .range(start, start + 19);
+  } else if (section === "counselling" && role === "student") {
+    const { data: bookings, error } = await supabase
+      .from("counselling_bookings")
+      .select("*")
+      .eq("student_id", user.id)
+      .order("created_at", { ascending: false });
     check(error);
-    const { data: policy } = await supabase
-      .from("platform_settings")
-      .select("cancellation_hours")
-      .single();
+    const institutionIds = [...new Set((bookings || []).map((booking) => booking.institution_id))];
+    const { data: institutions, error: institutionsError } = institutionIds.length
+      ? await supabase.from("institutions").select("id,name,slug").in("id", institutionIds)
+      : { data: [], error: null };
+    check(institutionsError);
+    const institutionById = new Map((institutions || []).map((item) => [item.id, item]));
+    content = bookings?.length ? (
+      <div className="booking-list">
+        {bookings.map((booking) => {
+          const institution = institutionById.get(booking.institution_id);
+          return (
+            <article className="record booking-card" key={booking.id}>
+              <div className="record-top"><h3>{institution?.name || "Online counselling appointment"}</h3><Status value={booking.status} /></div>
+              <p><LocalTime value={booking.starts_at} /> to <LocalTime value={booking.ends_at} /></p>
+              {booking.student_enquiry && <p>{booking.student_enquiry}</p>}
+              {booking.status === "pending" && <p>Your requested appointment time is waiting for the university to confirm.</p>}
+              {booking.status === "confirmed" && <p className="booking-confirmed-note">Your online counselling appointment is confirmed for the time shown above.</p>}
+              {institution && <Link className="text-link" href={`/universities/${institution.slug}`}>View university</Link>}
+            </article>
+          );
+        })}
+      </div>
+    ) : <Empty title="No counselling sessions yet">Request a 60-minute session from a university’s availability page.</Empty>;
+  } else if (section === "counselling-requests" && role === "institution") {
+    const { data: bookings, error } = await supabase
+      .from("counselling_bookings")
+      .select("*")
+      .eq("institution_id", instId)
+      .order("starts_at", { ascending: true });
+    check(error);
+    const { data: openCounsellingSlots, error: openSlotsError } = await supabase
+      .from("counselling_slots")
+      .select("id,starts_at,ends_at")
+      .eq("institution_id", instId)
+      .eq("status", "open")
+      .gt("starts_at", new Date().toISOString())
+      .order("starts_at", { ascending: true })
+      .limit(100);
+    check(openSlotsError);
+    const studentIds = [...new Set((bookings || []).map((booking) => booking.student_id))];
+    const { data: students, error: studentsError } = studentIds.length
+      ? await supabase.from("profiles").select("id,full_name,phone").in("id", studentIds)
+      : { data: [], error: null };
+    check(studentsError);
+    const studentById = new Map((students || []).map((student) => [student.id, student]));
+    content = bookings?.length ? (
+      <div className="booking-list">
+        {bookings.map((booking) => {
+          const student = studentById.get(booking.student_id);
+          return (
+            <article className="record booking-card" key={booking.id}>
+              <div className="record-top"><h3>{student?.full_name || "Student counselling request"}</h3><Status value={booking.status} /></div>
+              <p><LocalTime value={booking.starts_at} /> to <LocalTime value={booking.ends_at} /></p>
+              {student?.phone && <p>Student phone: <a href={`tel:${student.phone}`}>{student.phone}</a></p>}
+              {booking.student_enquiry && <p>{booking.student_enquiry}</p>}
+              {(booking.status === "pending" || booking.status === "reschedule_requested") && (
+                <ActionForm action={confirmCounsellingAction} submit="Confirm appointment time">
+                  <Hidden values={{ booking_id: booking.id }} />
+                  <label className="field">
+                    <span>Keep the requested time or choose another published time</span>
+                    <select name="new_slot" defaultValue="">
+                      <option value="">Keep the student’s requested time</option>
+                      {(openCounsellingSlots || []).filter((slot) => slot.id !== booking.slot_id).map((slot) => (
+                        <option key={slot.id} value={slot.id}>
+                          {new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(slot.starts_at))} IST
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </ActionForm>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    ) : <Empty title="No counselling requests">Student requests for your published online counselling times will appear here.</Empty>;
+  } else if (section === "visits" && role === "student") {
+    const { data: bookings, error } = await supabase
+      .from("campus_visit_bookings")
+      .select("*")
+      .eq("student_id", user.id)
+      .order("created_at", { ascending: false });
+    check(error);
+    const slotIds = [...new Set((bookings || []).map((booking) => booking.slot_id))];
+    const institutionIds = [...new Set((bookings || []).map((booking) => booking.institution_id))];
+    const [{ data: slots, error: slotsError }, { data: institutions, error: institutionsError }] = await Promise.all([
+      slotIds.length ? supabase.from("campus_visit_slots").select("id,starts_at,ends_at").in("id", slotIds) : Promise.resolve({ data: [], error: null }),
+      institutionIds.length ? supabase.from("institutions").select("id,name,slug").in("id", institutionIds) : Promise.resolve({ data: [], error: null }),
+    ]);
+    check(slotsError);
+    check(institutionsError);
+    const slotById = new Map((slots || []).map((slot) => [slot.id, slot]));
+    const institutionById = new Map((institutions || []).map((item) => [item.id, item]));
+    content = bookings?.length ? (
+      <div className="booking-list">
+        {bookings.map((booking) => {
+          const slot = slotById.get(booking.slot_id);
+          const institution = institutionById.get(booking.institution_id);
+          return (
+            <article className="record booking-card" key={booking.id}>
+              <div className="record-top">
+                <h3>{institution?.name || "Campus visit"}</h3>
+                <Status value={booking.status} />
+              </div>
+              {slot && <p><LocalTime value={slot.starts_at} /> to <LocalTime value={slot.ends_at} /></p>}
+              <p>{booking.visitor_count} {booking.visitor_count === 1 ? "visitor" : "visitors"}</p>
+              {booking.student_notes && <p>{booking.student_notes}</p>}
+              {booking.status === "confirmed" && (
+                booking.student_confirmed_at ? <p className="booking-confirmed-note">You have confirmed your attendance.</p> : (
+                  <ActionForm action={studentConfirmCampusVisitAction} submit="Confirm my visit">
+                    <Hidden values={{ booking_id: booking.id }} />
+                  </ActionForm>
+                )
+              )}
+              {institution && <Link className="text-link" href={`/universities/${institution.slug}`}>View university</Link>}
+            </article>
+          );
+        })}
+      </div>
+    ) : <Empty title="No campus visits yet">When you request a visit, you can track its confirmation here.</Empty>;
+  } else if (section === "visit-requests" && role === "institution") {
+    const { data: bookings, error } = await supabase
+      .from("campus_visit_bookings")
+      .select("*")
+      .eq("institution_id", instId)
+      .order("created_at", { ascending: false });
+    check(error);
+    const slotIds = [...new Set((bookings || []).map((booking) => booking.slot_id))];
+    const studentIds = [...new Set((bookings || []).map((booking) => booking.student_id))];
+    const [{ data: slots, error: slotsError }, { data: students, error: studentsError }] = await Promise.all([
+      slotIds.length ? supabase.from("campus_visit_slots").select("id,starts_at,ends_at").in("id", slotIds) : Promise.resolve({ data: [], error: null }),
+      studentIds.length ? supabase.from("profiles").select("id,full_name,phone").in("id", studentIds) : Promise.resolve({ data: [], error: null }),
+    ]);
+    check(slotsError);
+    check(studentsError);
+    const slotById = new Map((slots || []).map((slot) => [slot.id, slot]));
+    const studentById = new Map((students || []).map((student) => [student.id, student]));
+    content = bookings?.length ? (
+      <div className="booking-list">
+        {bookings.map((booking) => {
+          const slot = slotById.get(booking.slot_id);
+          const student = studentById.get(booking.student_id);
+          return (
+            <article className="record booking-card" key={booking.id}>
+              <div className="record-top">
+                <h3>{student?.full_name || "Student campus visit"}</h3>
+                <Status value={booking.status} />
+              </div>
+              {slot && <p><LocalTime value={slot.starts_at} /> to <LocalTime value={slot.ends_at} /></p>}
+              <p>{booking.visitor_count} {booking.visitor_count === 1 ? "visitor" : "visitors"}</p>
+              {student?.phone && <p>Student phone: <a href={`tel:${student.phone}`}>{student.phone}</a></p>}
+              {booking.student_notes && <p>{booking.student_notes}</p>}
+              {booking.status === "pending" && (
+                <ActionForm action={decideCampusVisitAction} submit="Confirm campus visit">
+                  <Hidden values={{ booking_id: booking.id, decision: "confirmed" }} />
+                </ActionForm>
+              )}
+              {booking.student_confirmed_at && <p className="booking-confirmed-note">Student confirmed attendance.</p>}
+            </article>
+          );
+        })}
+      </div>
+    ) : <Empty title="No campus visit requests">Student visit requests will appear here for your team to confirm.</Empty>;
+  } else if (section === "schedule") {
+    const [{ data: counselling, error: counsellingError }, { data: visits, error: visitError }] = await Promise.all([
+      supabase.from("counselling_slots").select("*").eq("institution_id", instId).gt("ends_at", new Date().toISOString()).order("starts_at").limit(100),
+      supabase.from("campus_visit_slots").select("*").eq("institution_id", instId).gt("ends_at", new Date().toISOString()).order("starts_at").limit(100),
+    ]);
+    check(counsellingError);
+    check(visitError);
     content = (
-      <>
-        <p className="form-note">
-          Student changes close {policy?.cancellation_hours ?? 24} hours before
-          the session. A reschedule request keeps the existing slot reserved;
-          the representative will respond before you book a replacement.
-        </p>
-        <form className="dashboard-toolbar">
-          <Select
-            label="Booking status"
-            name="status"
-            options={[
-              "pending",
-              "confirmed",
-              "reschedule_requested",
-              "completed",
-              "cancelled",
-              "rejected",
-            ]}
-            all="All statuses"
-            defaultValue={scalar(p, "status")}
-          />
-          <button className="button">Filter</button>
-        </form>
-        {data?.length ? (
-          (data as unknown as Booking[]).map((b) => {
-            const slot =
-              b[kind === "visit" ? "campus_visit_slots" : "counselling_slots"];
-            const active = [
-              "pending",
-              "confirmed",
-              "reschedule_requested",
-            ].includes(b.status);
-            const meeting =
-              b.status === "confirmed"
-                ? safeExternal(b.meeting_url, meetingHosts)
-                : null;
-            const calendarTimes =
-              kind === "counselling" && slot?.starts_at && slot.ends_at
-                ? `${new Date(slot.starts_at).toISOString().replaceAll(/[-:]/g, "").replace(".000", "")}/${new Date(slot.ends_at).toISOString().replaceAll(/[-:]/g, "").replace(".000", "")}`
-                : null;
-            const calendarUrl = calendarTimes
-              ? `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(`Online counselling · ${b.institutions?.name || "University"}`)}&dates=${calendarTimes}&details=${encodeURIComponent("Create a Google Meet video call, save the event, and paste the Meet joining link into the university dashboard booking.")}`
-              : null;
-            return (
-              <article className="record" key={b.id}>
-                <div className="record-top">
-                  <h3>{b.institutions?.name || "Institution booking"}</h3>
-                  <Status value={b.status} />
-                </div>
-                <p>
-                  {slot && <LocalTime value={slot.starts_at} />}{" "}
-                  {kind === "visit" && `· ${b.visitor_count} visitors`}
-                </p>
-                <p>
-                  {b.student_enquiry ||
-                    b.student_notes ||
-                    "No additional notes."}
-                </p>
-                {role !== "student" && (
-                  <p className="subtle">Student reference: {b.student_id}</p>
-                )}
-                {b.institution_response && (
-                  <p>
-                    <strong>Institution response:</strong>{" "}
-                    {b.institution_response}
-                  </p>
-                )}
-                {kind === "counselling" && b.status === "confirmed" && !meeting && (
-                  <p className="form-note">
-                    {role === "student"
-                      ? "Your time is confirmed. The university will add your Google Meet link here before the session."
-                      : "This time is booked. Use Manage request to add the Google Meet link and confirm the booking."}
-                  </p>
-                )}
-                {meeting && (
-                  <a
-                    className="button small"
-                    href={meeting}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Join confirmed meeting ↗
-                  </a>
-                )}
-                {active && (
-                  <details>
-                    <summary>
-                      {role === "student"
-                        ? "Change this booking"
-                        : "Manage request"}
-                    </summary>
-                    <ActionForm
-                      action={changeBookingAction}
-                      submit="Update booking"
-                    >
-                      <Hidden values={{ kind, booking: b.id }} />
-                      <Select
-                        label="Action"
-                        name="decision"
-                        options={
-                          role === "student"
-                            ? ["cancelled", "reschedule_requested"]
-                            : kind === "visit"
-                              ? [
-                                  "confirmed",
-                                  "rejected",
-                                  "reschedule_requested",
-                                  "cancelled",
-                                  "completed",
-                                ]
-                              : [
-                                  "confirmed",
-                                  "rejected",
-                                  "reschedule_requested",
-                                  "cancelled",
-                                  "completed",
-                                  "no_show",
-                                ]
-                        }
-                      />
-                      {role !== "student" && (
-                        <>
-                          <Textarea
-                            label="Response / proposed alternative time"
-                            name="response"
-                          />
-                          {kind === "counselling" && (
-                            <>
-                              <Field
-                                label="Google Meet link (required to confirm)"
-                                name="meeting"
-                                type="url"
-                                defaultValue={b.meeting_url || ""}
-                              />
-                              <p className="form-note">
-                                Create and save a Google Calendar event with a
-                                Meet video call. Copy the Meet joining link (not
-                                the Calendar event URL), paste it here, then
-                                update the booking with the confirmed action.
-                              </p>
-                              {calendarUrl && (
-                                <a
-                                  className="button small secondary"
-                                  href={calendarUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  Create Google Calendar event ↗
-                                </a>
-                              )}
-                            </>
-                          )}
-                        </>
-                      )}
-                    </ActionForm>
-                  </details>
-                )}
-              </article>
-            );
-          })
-        ) : (
-          <Empty title="No bookings to show">
-            Your booking requests and their latest status will appear here.
-          </Empty>
-        )}
-        {pager(count || 0)}
-      </>
+      <ScheduleForm
+        institutionId={instId}
+        counsellingSlots={counselling || []}
+        visitSlots={visits || []}
+      />
     );
   } else if (section === "notifications") {
     const { data, count, error } = await supabase
@@ -969,7 +867,7 @@ export async function Dashboard({
           ))
         ) : (
           <Empty title="You’re all caught up">
-            Booking decisions and account updates will appear here.
+            Account updates will appear here.
           </Empty>
         )}
         {pager(count || 0)}
@@ -1002,21 +900,21 @@ export async function Dashboard({
             <p>Permissions</p>
             <div className="tags">
               {[
-                "profile",
-                "courses",
-                "media",
-                "documents",
-                "bookings",
-                "enquiries",
-              ].map((permission) => (
+                ["profile", "Profile"],
+                ["courses", "Courses"],
+                ["media", "Gallery"],
+                ["documents", "Documents"],
+                ["bookings", "Availability"],
+                ["enquiries", "Enquiries"],
+              ].map(([permission, label]) => (
                 <label className="check" key={permission}>
                   <input
                     type="checkbox"
                     name="permissions"
                     value={permission}
-                    defaultChecked={permission === "bookings"}
+                    defaultChecked={permission === "enquiries" || permission === "bookings"}
                   />
-                  {permission}
+                  {label}
                 </label>
               ))}
             </div>
@@ -1028,7 +926,7 @@ export async function Dashboard({
             <p>
               {staff.user_id} · {staff.status}
             </p>
-            <p>{staff.permissions.join(", ")}</p>
+            <p>{staff.permissions.map((permission: string) => permission === "bookings" ? "availability" : permission).join(", ")}</p>
           </div>
         ))}
       </>
@@ -1409,108 +1307,6 @@ export async function Dashboard({
           </table>
         </div>
         {pager(count || 0)}
-      </>
-    );
-  } else if (section === "reports") {
-    const filters = {
-      from:
-        scalar(p, "from") ||
-        new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
-      to: scalar(p, "to") || new Date().toISOString().slice(0, 10),
-      state: scalar(p, "state"),
-      city: scalar(p, "city"),
-      institution_id:
-        role === "institution" ? instId : scalar(p, "institution_id"),
-      status: scalar(p, "status"),
-    };
-    const { data, error } = await supabase.rpc("booking_report", { filters });
-    check(error);
-    const rows = (data || []) as {
-      status: string;
-      kind: string;
-      total: number;
-    }[];
-    const max = Math.max(1, ...rows.map((x) => x.total));
-    content = (
-      <>
-        <form className="dashboard-toolbar">
-          <Hidden values={{ institution: instId }} />
-          <Field
-            label="From (UTC)"
-            name="from"
-            type="date"
-            defaultValue={filters.from}
-          />
-          <Field
-            label="Through (UTC)"
-            name="to"
-            type="date"
-            defaultValue={filters.to}
-          />
-          <Field label="State" name="state" defaultValue={filters.state} />
-          <Field label="City" name="city" defaultValue={filters.city} />
-          {role === "admin" && (
-            <Field
-              label="Institution ID"
-              name="institution_id"
-              defaultValue={filters.institution_id}
-            />
-          )}
-          <Select
-            label="Status"
-            name="status"
-            options={[
-              "pending",
-              "confirmed",
-              "completed",
-              "cancelled",
-              "rejected",
-              "reschedule_requested",
-              "no_show",
-            ]}
-            all="All"
-            defaultValue={filters.status}
-          />
-          <button className="button">Update report</button>
-        </form>
-        <p className="form-note">
-          Bookings created from {filters.from} through {filters.to}, UTC.
-          Aggregate counts only.
-        </p>
-        {rows.length ? (
-          <div
-            className="bar-chart"
-            role="img"
-            aria-label="Booking counts by status"
-          >
-            {rows.map((row) => (
-              <div className="bar-row" key={row.kind + row.status}>
-                <span>
-                  {row.kind} · {row.status.replaceAll("_", " ")}
-                </span>
-                <div className="bar-track">
-                  <div
-                    className="bar-fill"
-                    style={{ width: `${(row.total / max) * 100}%` }}
-                  />
-                </div>
-                <strong>{row.total}</strong>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <Empty title="No activity in this period">
-            Change the dates to explore another reporting period.
-          </Empty>
-        )}
-        <p>
-          <a
-            className="button secondary"
-            href={`/api/reports?${new URLSearchParams(filters).toString()}`}
-          >
-            Download aggregate CSV
-          </a>
-        </p>
       </>
     );
   } else if (section === "settings" && role === "admin") {

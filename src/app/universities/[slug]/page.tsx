@@ -61,6 +61,8 @@ export default async function University({
     saved = !!data;
   }
   const website = safeExternal(c.website_url);
+  const counsellingCheck = `/universities/${c.slug}/availability?kind=counselling`;
+  const visitCheck = `/universities/${c.slug}/availability?kind=visit`;
   return (
     <div className="container page-content">
       <div className="breadcrumbs">
@@ -213,23 +215,21 @@ export default async function University({
           </section>
         </div>
         <aside className="booking-aside">
-          <p className="eyebrow">TAKE THE NEXT STEP</p>
-          <h3>See if it feels right.</h3>
+          <p className="eyebrow">CHECK AVAILABILITY</p>
+          <h3>Choose the experience you need.</h3>
           <p>
-            Ask your questions and get to know the people behind the prospectus.
+            Check online counselling and campus visits separately for available dates.
           </p>
-          <Link
-            className="button"
-            href={`/universities/${c.slug}/book?kind=counselling`}
-          >
-            Book online counselling
-          </Link>
-          <Link
-            className="button secondary"
-            href={`/universities/${c.slug}/book?kind=visit`}
-          >
-            Schedule a campus visit
-          </Link>
+          {s?.profile.role === "student" ? (
+            <>
+              <Link className="button" href={counsellingCheck}>Check online counselling</Link>
+              <Link className="button secondary" href={visitCheck}>Check campus visit times</Link>
+            </>
+          ) : (
+            <Link className="button" href={`/login?type=student&next=${encodeURIComponent(counsellingCheck)}`}>
+              Sign in to check availability
+            </Link>
+          )}
           {s?.profile.role === "student" ? (
             <ActionForm
               action={manageAction}
@@ -247,11 +247,6 @@ export default async function University({
               Sign in to save this university
             </Link>
           )}
-          <p className="form-note">
-            Counselling is scheduled automatically from available slots. The
-            university adds a Google Meet link to your dashboard. Campus visits
-            require university confirmation.
-          </p>
         </aside>
       </div>
     </div>

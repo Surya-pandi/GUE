@@ -4,18 +4,15 @@ import {
   ArrowUpRight,
   UserRound,
   Compass,
-  MessagesSquare,
-  MapPin,
   Check,
   Building2,
   ShieldCheck,
-  CalendarDays,
 } from "lucide-react";
 
 export const metadata = {
   title: "How it works",
   description:
-    "Step-by-step guides for students and university teams: registration, profiles, verification, counselling and campus visits.",
+    "Step-by-step guides for students and university teams: registration, profiles, verification, and course discovery.",
 };
 const steps = [
   {
@@ -32,20 +29,6 @@ const steps = [
       "Sign in to explore published university profiles and courses. Filter by your interests and location, save favourites, and compare up to four universities.",
     note: "Build a shortlist around what matters to you.",
   },
-  {
-    icon: MessagesSquare,
-    title: "Start a conversation",
-    detail:
-      "Choose an available counselling slot and share your questions. The university reviews your request. Once confirmed, your dashboard shows the meeting details and link.",
-    note: "A request becomes an appointment after confirmation.",
-  },
-  {
-    icon: MapPin,
-    title: "Experience the campus",
-    detail:
-      "Request an available campus-visit slot and tell the university your group size. Wait for confirmation before travelling, then use the visit to make a more informed choice.",
-    note: "Your next chapter is yours to choose.",
-  },
 ];
 const universitySteps = [
   {
@@ -61,20 +44,6 @@ const universitySteps = [
     detail:
       "Complete your university profile, select your courses, and upload campus photographs. Your university appears automatically when setup is complete.",
     note: "Complete your profile, courses, and required gallery photos to publish.",
-  },
-  {
-    icon: CalendarDays,
-    title: "Make time for students",
-    detail:
-      "Set available counselling and campus-visit slots. Assign representatives and set visitor capacity so students can request a suitable time.",
-    note: "Keep your availability and representative details up to date.",
-  },
-  {
-    icon: MessagesSquare,
-    title: "Manage conversations and visits",
-    detail:
-      "Review enquiries and booking requests in your dashboard. Confirm or reject requests, provide a supported meeting link for counselling, and keep students informed of their visit arrangements.",
-    note: "Profile and course changes appear automatically on published universities.",
   },
 ];
 
@@ -168,8 +137,7 @@ export default function HowItWorks() {
         <div>
           <h3>Keep an eye on your dashboard</h3>
           <p>
-            Track booking status and university responses in one place.
-            Counselling uses a meeting link provided by the university.
+            Keep your profile and saved university shortlist up to date.
           </p>
           <h3>Ask before you apply</h3>
           <p>

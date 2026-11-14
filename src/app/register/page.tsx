@@ -28,8 +28,7 @@ export default async function RegisterChoice({
           </span>
           <h2>Student</h2>
           <p>
-            Explore universities, compare courses, save your shortlist, and book
-            counselling or campus visits.
+            Explore universities, compare courses, and save your shortlist.
           </p>
           <span className="registration-option-action">
             Register as a student <ArrowRight size={18} aria-hidden="true" />
