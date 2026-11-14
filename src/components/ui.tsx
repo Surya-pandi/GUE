@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Search, Compass, Building2, LogIn } from "lucide-react";
+import { ArrowRight, Search, Compass, Building2, LogIn, CreditCard } from "lucide-react";
 import { config } from "@/lib/config";
 import { session } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
@@ -28,6 +28,23 @@ export function Brand() {
 }
 export async function Header() {
   const s = await session();
+  let unpaidInstitution: { id: string; name: string } | null = null;
+  if (s?.profile.role === "institution_owner") {
+    const { data } = await s.supabase
+      .from("institutions")
+      .select("id,name,subscription_expires_at,subscription_paid_at")
+      .eq("owner_user_id", s.user.id)
+      .order("created_at")
+      .limit(30);
+    const now = Date.now();
+    const unpaid = (data || []).find(
+      (institution) =>
+        !institution.subscription_paid_at ||
+        !institution.subscription_expires_at ||
+        new Date(institution.subscription_expires_at).getTime() <= now,
+    );
+    if (unpaid) unpaidInstitution = { id: unpaid.id, name: unpaid.name };
+  }
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -108,6 +125,21 @@ export async function Header() {
           userId={s.user.id}
           notificationsHref={s.profile.role === "student" ? "/student/dashboard/notifications" : "/institution/dashboard/notifications"}
         />
+      )}
+      {unpaidInstitution && (
+        <aside className="subscription-reminder" aria-label="University plan reminder">
+          <span className="subscription-reminder-icon"><CreditCard size={19} /></span>
+          <div className="subscription-reminder-copy">
+            <strong>{unpaidInstitution.name} needs a paid plan</strong>
+            <p>
+              Pay for the 100-day plan to keep this university profile visible
+              to students and use the university workspace.
+            </p>
+            <Link href={`/institution/dashboard/billing?institution=${unpaidInstitution.id}#plan-purchase`}>
+              View plan and pay <ArrowRight size={16} />
+            </Link>
+          </div>
+        </aside>
       )}
     </header>
   );

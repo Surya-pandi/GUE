@@ -55,9 +55,28 @@ export async function POST(request: Request) {
       }),
       cache: "no-store",
     });
-    const order = await response.json();
-    if (!response.ok || typeof order.id !== "string")
-      return NextResponse.json({ error: "Razorpay could not create an order. Please try again." }, { status: 502 });
+    const order = await response.json().catch(() => null);
+    if (!response.ok || typeof order?.id !== "string") {
+      const providerError = order?.error;
+      const description =
+        typeof providerError?.description === "string"
+          ? providerError.description
+          : null;
+      console.error("Razorpay order creation was rejected", {
+        status: response.status,
+        code: providerError?.code,
+        reason: providerError?.reason,
+        description,
+      });
+
+      const error =
+        response.status === 401
+          ? "Razorpay rejected the server credentials. Check that the key ID and secret belong to the same Test or Live mode."
+          : response.status === 400 && description
+            ? `Razorpay rejected this order: ${description}`
+            : "Razorpay could not create an order. Check the server logs and Razorpay account settings, then try again.";
+      return NextResponse.json({ error }, { status: 502 });
+    }
 
     const { error: insertError } = await serviceDb()
       .from("institution_payments")

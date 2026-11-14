@@ -61,6 +61,7 @@ type ManagedInstitution = Institution & {
   verification_notes: string;
   owner_user_id: string;
   subscription_expires_at: string | null;
+  subscription_paid_at: string | null;
 };
 const menus = {
   student: [
@@ -205,7 +206,11 @@ export async function Dashboard({
   );
   const stepUrl = (index: number) =>
     `${base}/${universitySteps[index].path}?institution=${instId}`;
-  if (buildingProfile && section === "") redirect(stepUrl(resumeStep));
+  if (buildingProfile && section === "") {
+    const paymentSuccess =
+      scalar(p, "payment") === "success" ? "&payment=success" : "";
+    redirect(`${stepUrl(resumeStep)}${paymentSuccess}`);
+  }
   const pager = (count: number) =>
     count > 20 ? (
       <nav className="pagination">
@@ -252,11 +257,11 @@ export async function Dashboard({
         profile.role === "institution_owner",
     );
     content = (
-      <section className="record plan-billing-card">
+      <section className="record plan-billing-card" id="plan-purchase">
         <span className="pill">UNIVERSITY PLAN</span>
         <h2>{institution?.name || "Your university"}</h2>
         <p>
-          {remainingDays > 0 && expiry
+          {institution?.subscription_paid_at && remainingDays > 0 && expiry
             ? `Your plan is active for ${remainingDays} more ${remainingDays === 1 ? "day" : "days"}, through ${new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "Asia/Kolkata" }).format(expiry)}.`
             : "Activate the 100-day plan to publish your university listing and use the university dashboard."}
         </p>
@@ -1391,6 +1396,27 @@ export async function Dashboard({
     <div
       className={`container dashboard ${role === "admin" ? "admin-workspace" : "portal-workspace"}`}
     >
+      {role === "institution" &&
+        institution &&
+        institution.owner_user_id !== user.id &&
+        (!institution.subscription_paid_at ||
+          !institution.subscription_expires_at ||
+          new Date(institution.subscription_expires_at).getTime() <= Date.now()) && (
+          <aside className="subscription-reminder" aria-label="University plan reminder">
+            <span className="subscription-reminder-icon"><CreditCard size={19} /></span>
+            <div className="subscription-reminder-copy">
+              <strong>Your university profile is hidden from students</strong>
+              <p>
+                Activate or renew the 100-day plan to make your profile visible
+                and keep using the university workspace.
+              </p>
+              <Link href={`${base}/billing?institution=${institution.id}#plan-purchase`}>
+                View plan and contact the owner
+                <ArrowUpRight size={16} />
+              </Link>
+            </div>
+          </aside>
+        )}
       <aside className="dashboard-nav">
         {role !== "admin" && (
           <div className="workspace-identity">
@@ -1542,6 +1568,12 @@ export async function Dashboard({
         {role === "admin" &&
           (section === "removed" || scalar(p, "cleanup") === "pending") && (
             <AdminCleanup />
+          )}
+        {role === "institution" &&
+          scalar(p, "payment") === "success" && (
+            <p className="alert success" role="status">
+              Payment confirmed. Your 100-day university plan is active.
+            </p>
           )}
         {content}
         {buildingProfile && setup && currentStep >= 0 && (

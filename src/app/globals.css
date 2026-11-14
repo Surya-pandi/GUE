@@ -2705,6 +2705,51 @@ tr:last-child td {
   border-color: #d9e2d3;
   background: linear-gradient(145deg, #fbfcf8, #f3f7ed);
 }
+.subscription-reminder {
+  position: fixed;
+  z-index: 80;
+  right: max(20px, calc((100vw - 1280px) / 2));
+  bottom: 20px;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  gap: 13px;
+  width: min(440px, calc(100vw - 32px));
+  padding: 18px;
+  border: 1px solid #e9c77d;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #fffdf6, #fff 72%);
+  box-shadow: 0 16px 48px #17243a2b;
+}
+.subscription-reminder-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 13px;
+  background: #fff1cc;
+  color: #805500;
+}
+.subscription-reminder-copy strong {
+  display: block;
+  color: #17243a;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.subscription-reminder-copy p {
+  margin: 6px 0 10px;
+  color: #526176;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.subscription-reminder-copy a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #2457c5;
+  font-size: 12px;
+  font-weight: 750;
+}
+.subscription-reminder-copy a:hover { text-decoration: underline; }
 .plan-billing-card h2 {
   margin-top: 16px;
   font-size: 25px;

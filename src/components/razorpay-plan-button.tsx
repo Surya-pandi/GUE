@@ -104,8 +104,9 @@ export function RazorpayPlanButton({ institutionId }: { institutionId: string })
             });
             const verification = await verificationResponse.json();
             if (!verificationResponse.ok) throw new Error(verification.error || "Payment could not be verified.");
-            setMessage(`Payment complete. Your 100-day plan for ${order.institutionName} is active.`);
-            router.refresh();
+            router.replace(
+              `/institution/dashboard?institution=${encodeURIComponent(institutionId)}&payment=success`,
+            );
           } catch (error) {
             setMessage(error instanceof Error ? error.message : "Payment verification failed.");
           } finally {
