@@ -65,7 +65,7 @@ export function NotificationPopups({
           <div className="notification-toast-copy">
             <strong>{item.title}</strong>
             <p>{item.message}</p>
-            <Link href={notificationsHref}>View notification</Link>
+            <Link href={`/notifications/${item.id}`} prefetch={false} onClick={() => { void supabase?.rpc("mark_my_notifications_read", { notification: item.id }); }}>View details</Link>
           </div>
           <button
             className="notification-toast-close"

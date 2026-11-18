@@ -1,3 +1,8 @@
+import { StudentSummary, type StudentSummaryData } from "@/components/student-summary";
+import { SessionStatusRefresh } from "@/components/session-status-refresh";
+import { DashboardNavigation } from "@/components/dashboard-navigation";
+import { dashboardDescriptions, dashboardNavigationGroup } from "@/components/dashboard-descriptions";
+import "@/app/dashboard.css";
 import { CourseSelection } from "@/components/course-selection";
 import Link from "next/link";
 import { redirect, notFound } from "next/navigation";
@@ -96,6 +101,7 @@ const menus = {
     ["counselling-requests", "Counselling requests", CalendarDays],
     ["visit-requests", "Visit requests", CalendarDays],
     ["enquiries", "Enquiries", MessageSquare],
+    ["interested-students", "Interested students", Heart],
     ["staff", "Staff management", Users],
     ["notifications", "Notifications", Bell],
     ["billing", "Plan & billing", CreditCard],
@@ -307,7 +313,7 @@ export async function Dashboard({
       </section>
     );
   } else if (section === "") {
-    let counts: { label: string; value: number }[] = [];
+    let counts: { label: string; value: number; href?: string }[] = [];
     if (role === "student") {
       for (const [table, label] of [["saved_institutions", "Saved universities"]]) {
         const { count, error } = await supabase
@@ -355,24 +361,27 @@ export async function Dashboard({
         });
       }
     }
+    if (role !== "admin") {
+      const [appointments, notices] = await Promise.all([
+        supabase.from("counselling_appointments").select("id", { count: "exact", head: true }).eq(role === "student" ? "student_id" : "institution_id", role === "student" ? user.id : instId).eq("status", "confirmed"),
+        supabase.from("notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).is("read_at", null),
+      ]);
+      if (!appointments.error) counts.push({ label: "Confirmed sessions", value: appointments.count || 0, href: `${base}/${role === "student" ? "counselling" : "counselling-requests"}${instId ? `?institution=${instId}` : ""}` });
+      if (!notices.error) counts.push({ label: "Unread updates", value: notices.count || 0, href: `${base}/notifications${instId ? `?institution=${instId}` : ""}` });
+    }
     content = (
       <>
         {role !== "admin" && (
           <section className="workspace-welcome" aria-label="Your next step">
             <div>
               <span className="workspace-kicker">{role === "student" ? "MAKE YOUR NEXT MOVE" : "YOUR ADMISSIONS WORKSPACE"}</span>
-              <h2>{role === "student" ? "Your future starts with a little discovery." : "Great conversations start here."}</h2>
+              <h2>{role === "student" ? "Find your next opportunity" : "Make time for your next conversation"}</h2>
               <p>{role === "student"
                 ? "Find universities you love, compare your options, and connect with an admissions team."
-                : "Keep your university profile, courses, and campus information up to date."}</p>
-              <Link className="button" href={role === "student" ? "/universities" : `${base}/profile?institution=${instId}`}>
-                {role === "student" ? "Explore universities" : "Manage university profile"} <ArrowUpRight size={18} />
+                : "Publish your availability, manage appointments, and connect with students."}</p>
+              <Link className="button" href={role === "student" ? "/universities" : `${base}/schedule?institution=${instId}`}>
+                {role === "student" ? "Explore universities" : "Manage availability"} <ArrowUpRight size={18} />
               </Link>
-            </div>
-            <div className="workspace-welcome-note">
-              {role === "student" ? <BookOpen size={32} /> : <Building2 size={32} />}
-              <strong>{role === "student" ? "One step at a time" : "Your admissions workspace"}</strong>
-              <p>{role === "student" ? "Save your favourites. Compare options. Find your fit." : "Share clear, current information with prospective students."}</p>
             </div>
           </section>
         )}
@@ -382,11 +391,7 @@ export async function Dashboard({
               <span className="admin-chip">
                 <ShieldCheck size={14} /> PLATFORM OPERATIONS
               </span>
-              <h2>
-                A clear view.
-                <br />
-                <em>A confident next move.</em>
-              </h2>
+              <h2>Your platform at a glance</h2>
               <p>
                 Review what’s waiting. Manage what’s live. Keep your university
                 community moving forward.
@@ -412,8 +417,8 @@ export async function Dashboard({
         <div className="metrics">
           {counts.map((c) => role !== "admin" ? (
             <Link key={c.label} className="metric workspace-metric"
-              href={role === "student" ? `${base}/saved` : `${base}/courses?institution=${instId}`}>
-              <span className="workspace-metric-top">{role === "student" ? <Heart size={19} /> : <BookOpen size={19} />}<ArrowUpRight size={16} /></span>
+              href={c.href || (role === "student" ? `${base}/saved` : `${base}/courses?institution=${instId}`)}>
+              <span className="workspace-metric-top">{c.label === "Confirmed sessions" ? <CalendarDays size={19} /> : c.label === "Unread updates" ? <Bell size={19} /> : role === "student" ? <Heart size={19} /> : <BookOpen size={19} />}<ArrowUpRight size={16} /></span>
               <strong>{c.value}</strong>
               <span>{c.label}</span>
               <small>View details</small>
@@ -433,10 +438,10 @@ export async function Dashboard({
               { title: "Build your profile", text: "Keep your details up to date.", href: `${base}/profile`, icon: UserRound },
               { title: "Stay in the loop", text: "Read your account updates.", href: `${base}/notifications`, icon: Bell },
             ] : [
-              { title: "University profile", text: "Help students get to know you.", href: `${base}/profile?institution=${instId}`, icon: Building2 },
+              { title: "Counselling appointments", text: "Review bookings and start a video session.", href: `${base}/counselling-requests?institution=${instId}`, icon: CalendarDays },
               { title: "Courses & fees", text: "Keep your programmes and fees current.", href: `${base}/courses?institution=${instId}`, icon: BookOpen },
               { title: "Counselling team", text: "Invite counsellors and manage their profiles.", href: `${base}/counsellors?institution=${instId}`, icon: Users },
-              { title: "Campus gallery", text: "Bring your campus story to life.", href: `${base}/gallery?institution=${instId}`, icon: Image },
+              { title: "Student enquiries", text: "Review questions from prospective students.", href: `${base}/enquiries?institution=${instId}`, icon: MessageSquare },
             ]).map(({ title, text, href, icon: Icon }) => (
               <Link href={href} key={title}><Icon size={21} /><strong>{title}</strong><span>{text}</span><ArrowUpRight className="shortcut-arrow" size={17} /></Link>
             ))}
@@ -461,21 +466,17 @@ export async function Dashboard({
       </>
     );
   } else if (section === "saved") {
-    const { data, count, error } = await supabase
-      .from("saved_institutions")
-      .select("id,institution_id,institutions(*,courses(*))", {
-        count: "exact",
-      })
-      .eq("student_id", user.id)
-      .order("created_at", { ascending: false })
-      .range(start, start + 19);
+    let savedQuery = supabase.from("saved_institutions").select("id,institution_id,institutions(*,courses(*))", { count: "exact" }).eq("student_id", user.id);
+    const savedFocus = scalar(p, "focus");
+    if (uuid.safeParse(savedFocus).success) savedQuery = savedQuery.eq("institution_id", savedFocus);
+    const { data, count, error } = await savedQuery.order("created_at", { ascending: false }).range(start, start + 19);
     check(error);
     content = (
       <>
         {data?.length ? (
           <div className="university-grid listing-grid">
             {data.map((row) => (
-              <div key={row.id}>
+              <div key={row.id} id={`university-${row.institution_id}`}>
                 {row.institutions ? (
                   <UniversityCard
                     university={row.institutions as unknown as Institution}
@@ -758,6 +759,11 @@ export async function Dashboard({
         <h2>Cancelled and missed</h2>{cancelled.length ? cancelled.map(card) : <p>No cancelled or missed sessions.</p>}
       </div>
     ) : <Empty title="No counselling sessions yet">Choose a university and book a 60-minute video session. Your university session and joining link will appear here.</Empty>;
+    const legacyBookingId = scalar(p, "booking");
+    if (uuid.safeParse(legacyBookingId).success) {
+      const { data: legacyBooking } = await supabase.from("counselling_bookings").select("id,starts_at,ends_at,status,student_enquiry").eq("id", legacyBookingId).eq("student_id", user.id).maybeSingle();
+      if (legacyBooking) content = <><article className="record booking-card" id={`booking-${legacyBooking.id}`}><div className="record-top"><h3>Counselling booking</h3><Status value={legacyBooking.status} /></div><p><LocalTime value={legacyBooking.starts_at} /> to <LocalTime value={legacyBooking.ends_at} /></p><p>{legacyBooking.student_enquiry}</p></article>{content}</>;
+    }
   } else if (section === "counselling-requests" && role === "institution") {
     const { data: bookings, error } = await supabase
       .from("counselling_bookings")
@@ -781,18 +787,24 @@ export async function Dashboard({
     check(studentsError);
     const studentById = new Map((students || []).map((student) => [student.id, student]));
     const { data: videoBookings, error: videoError } = await supabase.from("counselling_appointments")
-      .select("id,starts_at,ends_at,status,student_notes,counsellor_id,counsellors(full_name)")
+      .select("id,student_id,starts_at,ends_at,status,student_notes,counsellor_id,counsellors(full_name)")
       .eq("institution_id", instId).order("starts_at", { ascending: false });
     check(videoError);
+    const { data: videoStudents, error: videoStudentError } = await supabase.rpc("university_student_details", { institution: instId, source: "video" });
+    const videoStudentById = new Map<string, StudentSummaryData>(((videoStudents || []) as StudentSummaryData[]).map(student => [student.student_id, student]));
+    if (videoStudentError) console.error("University student details lookup failed:", videoStudentError.code);
     const { data: roster, error: rosterError } = await supabase.from("counsellors")
       .select("id,full_name").eq("institution_id", instId).eq("status", "active");
     check(rosterError);
     const videoContent = <div className="booking-list">{videoBookings?.map((appointment) => {
       const host = Array.isArray(appointment.counsellors) ? appointment.counsellors[0] : appointment.counsellors;
+      const student = videoStudentById.get(appointment.student_id);
       return <article className="record booking-card" key={appointment.id} id={`appointment-${appointment.id}`}>
-        <div className="record-top"><h3>{host?.full_name || "University team"}</h3><Status value={appointment.status} /></div>
+        <div className="record-top"><h3>{student?.full_name || "Student video appointment"}</h3><Status value={appointment.status} /></div>
         <p><LocalTime value={appointment.starts_at} /> to <LocalTime value={appointment.ends_at} /></p>
-        {appointment.student_notes && <p>{appointment.student_notes}</p>}
+        <p>Host: {host?.full_name || "University team"}</p>
+        {student ? <StudentSummary student={student} /> : <p>Student details are temporarily unavailable.</p>}
+        {appointment.student_notes && <p>Student notes: {appointment.student_notes}</p>}
         {appointment.status === "confirmed" && <>
           {!appointment.counsellor_id && <Link className="button" href={`/counselling/join/${appointment.id}`}>Start or open video session</Link>}
           {new Date(appointment.starts_at).getTime() > Date.now() && <ActionForm action={reassignVideoCounsellingAction} submit="Save assignment">
@@ -811,7 +823,7 @@ export async function Dashboard({
         {bookings.map((booking) => {
           const student = studentById.get(booking.student_id);
           return (
-            <article className="record booking-card" key={booking.id}>
+            <article className="record booking-card" key={booking.id} id={`booking-${booking.id}`}>
               <div className="record-top"><h3>{student?.full_name || "Student counselling request"}</h3><Status value={booking.status} /></div>
               <p><LocalTime value={booking.starts_at} /> to <LocalTime value={booking.ends_at} /></p>
               {student?.phone && <p>Student phone: <a href={`tel:${student.phone}`}>{student.phone}</a></p>}
@@ -861,7 +873,7 @@ export async function Dashboard({
           const slot = slotById.get(booking.slot_id);
           const institution = institutionById.get(booking.institution_id);
           return (
-            <article className="record booking-card" key={booking.id}>
+            <article className="record booking-card" key={booking.id} id={`booking-${booking.id}`}>
               <div className="record-top">
                 <h3>{institution?.name || "Campus visit"}</h3>
                 <Status value={booking.status} />
@@ -905,7 +917,7 @@ export async function Dashboard({
           const slot = slotById.get(booking.slot_id);
           const student = studentById.get(booking.student_id);
           return (
-            <article className="record booking-card" key={booking.id}>
+            <article className="record booking-card" key={booking.id} id={`booking-${booking.id}`}>
               <div className="record-top">
                 <h3>{student?.full_name || "Student campus visit"}</h3>
                 <Status value={booking.status} />
@@ -994,6 +1006,15 @@ export async function Dashboard({
       />
     );
     }
+  } else if (section === "interested-students" && role === "institution") {
+    const { data, error } = await supabase.rpc("university_student_details", { institution: instId, source: "favourites" });
+    const students = (data || []) as StudentSummaryData[];
+    content = error ? <Empty title="Student details are not available yet">Please ask the administrator to finish the student engagement update.</Empty> : students.length ? <div className="booking-list">
+      {students.map(student => <article className="record" key={student.student_id} id={`student-${student.student_id}`}>
+        <div className="record-top"><h3>{student.full_name || "Student"}</h3><span className="pill">Saved your university</span></div>
+        <StudentSummary student={student} /><p className="subtle">Saved on <LocalTime value={student.interacted_at} /></p>
+      </article>)}
+    </div> : <Empty title="No interested students yet">When a student saves your university, their details will appear here.</Empty>;
   } else if (section === "notifications") {
     const { data, count, error } = await supabase
       .from("notifications")
@@ -1007,9 +1028,10 @@ export async function Dashboard({
         {data?.some((n) => !n.read_at) && <form action={markAllNotificationsReadAction} className="inline-actions"><button className="button secondary" type="submit">Mark all as read</button></form>}
         {data?.length ? (
           data.map((n) => (
-            <article className="record" key={n.id}>
-              <h3>{n.title}</h3>
+            <article className="record" key={n.id} id={`notification-${n.id}`}>
+              <h3><Link href={`/notifications/${n.id}`} prefetch={false}>{n.title}</Link></h3>
               <p>{n.message}</p>
+              <Link className="text-link" href={`/notifications/${n.id}`} prefetch={false}>View details</Link>
               {n.notification_type === "counselling_started" && n.related_entity_id && <Link className="button" href={`/counselling/join/${n.related_entity_id}`}>Join video session</Link>}
               <p className="subtle">
                 <LocalTime value={n.created_at} />
@@ -1471,6 +1493,9 @@ export async function Dashboard({
   } else if (section === "enquiries") {
     let q = supabase.from("contact_enquiries").select("*", { count: "exact" });
     if (role === "institution") q = q.eq("institution_id", instId);
+    if (role === "student") q = q.eq("student_id", user.id);
+    const enquiryFocus = scalar(p, "focus");
+    if (uuid.safeParse(enquiryFocus).success) q = q.eq("id", enquiryFocus);
     const { data, count, error } = await q
       .order("created_at", { ascending: false })
       .range(start, start + 19);
@@ -1479,7 +1504,7 @@ export async function Dashboard({
       <>
         {data?.length ? (
           data.map((e) => (
-            <div className="record" key={e.id}>
+            <div className="record" key={e.id} id={`enquiry-${e.id}`}>
               <div className="record-top">
                 <h3>{e.subject}</h3>
                 <Status value={e.status} />
@@ -1488,7 +1513,7 @@ export async function Dashboard({
                 {e.name} · <a href={`mailto:${e.email}`}>{e.email}</a>
               </p>
               <p style={{ whiteSpace: "pre-line" }}>{e.message}</p>
-              {e.status !== "resolved" && (
+              {role !== "student" && e.status !== "resolved" && (
                 <ActionForm action={manageAction} submit="Mark resolved">
                   <Hidden values={{ operation: "enquiry_status", id: e.id }} />
                 </ActionForm>
@@ -1682,7 +1707,7 @@ export async function Dashboard({
     );
   return (
     <div
-      className={`container dashboard ${role === "admin" ? "admin-workspace" : "portal-workspace"}`}
+      className={`container dashboard modern-dashboard ${role === "admin" ? "admin-workspace" : "portal-workspace"}`}
     >
       {role === "institution" &&
         institution &&
@@ -1705,85 +1730,19 @@ export async function Dashboard({
             </div>
           </aside>
         )}
-      {role === "admin" && (
-        <aside className="dashboard-nav">
-          <div className="admin-nav-brand">
-            <ShieldCheck size={27} />
-            <div>
-              GUE <span>CONTROL ROOM</span>
-            </div>
-          </div>
-          <p className="eyebrow">PLATFORM ADMIN</p>
-          {menu.map(([path, label, Icon]) => {
-            const I = Icon as typeof LayoutDashboard;
-            return (
-              <Link
-                className={section === path ? "active" : ""}
-                href={String(path).startsWith("/") ? String(path) : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`}
-                key={String(path)}
-                aria-current={section === path ? "page" : undefined}
-              >
-                <I size={16} />
-                {String(label)}
-              </Link>
-            );
-          })}
-          <div className="admin-nav-account">
-            <span className="admin-avatar">
-              {profile.full_name?.slice(0, 1)?.toUpperCase() || "A"}
-            </span>
-            <div>
-              <strong>{profile.full_name || "Administrator"}</strong>
-              <small>Super administrator</small>
-            </div>
-            <form action={adminLogoutAction}>
-              <button type="submit" aria-label="Sign out of admin">
-                <LogOut size={17} />
-              </button>
-            </form>
-          </div>
-        </aside>
-      )}
-      {role !== "admin" && (
-        <aside className="dashboard-nav portal-side-menu" aria-label="Dashboard menu">
-          <div className="workspace-identity">
-            <span>{role === "student" ? <UserRound size={19} /> : <Building2 size={19} />}</span>
-            <div>
-              <strong>{role === "student" ? "Student workspace" : "University workspace"}</strong>
-              <small>{profile.full_name || (role === "student" ? "Student account" : "University account")}</small>
-            </div>
-          </div>
-          <p className="eyebrow">MENU</p>
-          {visibleMenu.map(([path, label, Icon]) => {
-            const I = Icon as typeof LayoutDashboard;
-            const href = String(path).startsWith("/")
-              ? String(path)
-              : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`;
-            return (
-              <Link
-                className={section === path ? "active" : ""}
-                href={href}
-                key={String(path)}
-                aria-current={section === path ? "page" : undefined}
-              >
-                <I size={16} />
-                {String(label)}
-              </Link>
-            );
-          })}
-        </aside>
-      )}
+      <DashboardNavigation
+        key={`${role}-${instId}-${section}`}
+        role={role === "admin" ? "Administration" : role === "student" ? "Student workspace" : "University workspace"}
+        name={profile.full_name || "Your account"}
+        items={visibleMenu.map(([path, label, Icon]) => {
+          const I = Icon as typeof LayoutDashboard;
+          return { href: String(path).startsWith("/") ? String(path) : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`, label: String(label), active: section === path, group: dashboardNavigationGroup(String(path)), icon: <I size={18} aria-hidden="true" /> };
+        })}
+        account={<form action={role === "admin" ? adminLogoutAction : logoutAction}><button type="submit" aria-label="Sign out"><LogOut size={17} /></button></form>}
+      />
       <div className="dashboard-main">
-        {role === "admin" && (
-          <div className="admin-topline">
-            <span>
-              <span /> ADMIN WORKSPACE
-            </span>
-            <Link href="/">
-              View website <ArrowUpRight size={14} />
-            </Link>
-          </div>
-        )}
+        {["counselling", "counselling-requests"].includes(section) && <SessionStatusRefresh />}
+        <div className="workspace-page-bar"><span>{role === "admin" ? "Administration" : institution?.name || "My workspace"} <span aria-hidden="true">/</span> <strong>{String(menu.find(item => item[0] === section)?.[1] || "Overview")}</strong></span><span className="workspace-date">{new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "Asia/Kolkata" }).format(new Date())}</span></div>
         <PageTitle
           eyebrow={
             section
@@ -1794,15 +1753,14 @@ export async function Dashboard({
           }
           title={
             section
-              ? String(menu.find((m) => m[0] === section)?.[1])
+              ? String(menu.find((m) => m[0] === section)?.[1] || "Dashboard")
               : `Welcome, ${profile.full_name.split(" ")[0] || "there"}.`
           }
         >
-          {role === "admin"
-            ? "Your universities, community, and platform activity in one place."
-            : section
-              ? "Keep everything moving, one step at a time."
-              : "Here’s where your next steps come together."}
+          {section ? dashboardDescriptions[section] || "Manage your information and stay up to date."
+            : role === "admin" ? "Your universities, community, and platform activity in one place."
+            : role === "student" ? "Your shortlist, appointments, and next steps at a glance."
+            : "Your university, appointments, and latest updates at a glance."}
         </PageTitle>
         {buildingProfile && setup && (
           <section

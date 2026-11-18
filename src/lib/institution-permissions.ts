@@ -8,6 +8,7 @@ const sectionPermissions: Record<string, string> = {
   "counselling-requests": BOOKING_MANAGEMENT_PERMISSION,
   "visit-requests": BOOKING_MANAGEMENT_PERMISSION,
   enquiries: "enquiries",
+  "interested-students": "enquiries",
   counsellors: "staff",
 };
 

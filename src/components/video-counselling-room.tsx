@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Participant, Room, RoomEvent, Track } from "livekit-client";
 import {
   videoConnectionLabel,
@@ -50,6 +51,27 @@ export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: s
   const clientRoom = useMemo(() => new Room({ adaptiveStream: true, dynacast: true }), []);
 
   useEffect(() => {
+    if (ended) return;
+    let active = true;
+    const checkStatus = async () => {
+      try {
+        const response = await fetch(`/api/counselling/${appointmentId}/status`, { cache: "no-store" });
+        if (!response.ok) return;
+        const state = await response.json();
+        if (!active) return;
+        if (state.status === "completed") {
+          setEnded(true); setConnected(false); setError("");
+          void clientRoom.disconnect();
+        } else if (state.endsAt) setEndsAt(state.endsAt);
+      } catch { /* Recheck after a temporary connection failure. */ }
+    };
+    void checkStatus();
+    const interval = window.setInterval(() => void checkStatus(), 4000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [appointmentId, clientRoom, ended]);
+
+  useEffect(() => {
+    if (ended) return;
     let active = true;
     const connect = async () => {
       try {
@@ -96,7 +118,7 @@ export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: s
       clientRoom.disconnect();
       clientRoom.removeAllListeners();
     };
-  }, [appointmentId, clientRoom]);
+  }, [appointmentId, clientRoom, ended]);
 
   useEffect(() => {
     if (!endsAt) return;
@@ -154,15 +176,15 @@ export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: s
         }) : <div className="guxpo-video-placeholder"><span>G</span><strong>Waiting for participants</strong><small>Your private room is ready. The other participant will appear when they join.</small></div>}
       </div>
       {room?.remoteParticipants.size === 0 && connected && <p className="guxpo-waiting" role="status">You are in the waiting room. Your counsellor or student has not joined yet.</p>}
-      <div className="guxpo-video-controls">
+      {!ended && <div className="guxpo-video-controls">
         <button className={`button secondary ${micOn ? "" : "muted"}`} type="button" onClick={() => void toggleMic()}>{micOn ? "Mute microphone" : "Turn microphone on"}</button>
         <button className={`button secondary ${cameraOn ? "" : "muted"}`} type="button" onClick={() => void toggleCamera()}>{cameraOn ? "Turn camera off" : "Turn camera on"}</button>
         <button className="button secondary" type="button" onClick={() => void toggleShare()}>{shareOn ? "Stop sharing" : "Share screen"}</button>
         {role === "counsellor" && <button className="button secondary" type="button" onClick={() => void extend()} disabled={extending}>{extending ? "Extending…" : "Extend by 15 minutes"}</button>}
         {role === "counsellor" && <button className="button danger" type="button" onClick={() => void endForEveryone()} disabled={ending}>{ending ? "Ending…" : "End meeting for everyone"}</button>}
         <button className="button danger" type="button" onClick={() => room?.disconnect()}>Leave meeting</button>
-      </div>
-      {ended && <p className="alert success" role="status">The meeting ended. Attendance has been recorded.</p>}
+      </div>}
+      {ended && <div className="alert success" role="status"><strong>Session completed</strong><p>This appointment is marked completed for you and the other participant.</p><Link className="button" href={role === "student" ? "/student/dashboard/counselling" : "/dashboard"}>View my dashboard</Link></div>}
       <p className="form-note">Microphone and camera start off. Allow browser access when you turn them on. GUXPO does not record this call.</p>
     </section>
   );

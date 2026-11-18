@@ -13,6 +13,8 @@ test("booking staff can manage availability but not unrelated or owner-only sect
   assert.equal(canAccessInstitutionSection("visit-requests", false, permissions), true);
   assert.equal(canAccessInstitutionSection("courses", false, permissions), false);
   assert.equal(canAccessInstitutionSection("staff", false, permissions), false);
+  assert.equal(canAccessInstitutionSection("interested-students", false, permissions), false);
+  assert.equal(canAccessInstitutionSection("interested-students", false, new Set(["enquiries"])), true);
   assert.equal(canManageInstitutionSection("schedule", permissions), true);
   assert.equal(canManageInstitutionSection("staff", permissions), false);
 });

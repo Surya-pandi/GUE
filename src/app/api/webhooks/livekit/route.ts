@@ -1,6 +1,7 @@
 import { WebhookReceiver } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { serviceDb } from "@/lib/supabase/admin";
+import { revalidatePath } from "next/cache";
 
 export const runtime = "nodejs";
 
@@ -54,14 +55,16 @@ export async function POST(request: Request) {
       .eq("id", appointment.id).maybeSingle();
     if (latestError) return NextResponse.json({ error: "Session state could not be loaded." }, { status: 503 });
     if (latest?.status === "confirmed") {
-      const bothAttended = latest.student_attended && latest.counsellor_attended;
-      const atLeastOneAttended = latest.student_attended || latest.counsellor_attended;
+      const sessionStarted = !!latest.meeting_started_at || latest.student_attended || latest.counsellor_attended;
       const { error: updateError } = await admin.from("counselling_appointments").update({
         meeting_ended_at: new Date().toISOString(),
-        ...(atLeastOneAttended ? { status: bothAttended ? "completed" : "no_show" } : {}),
+        ...(sessionStarted ? { status: "completed" } : {}),
         updated_at: new Date().toISOString(),
       }).eq("id", appointment.id).eq("status", "confirmed");
       if (updateError) return NextResponse.json({ error: "Session end could not be recorded." }, { status: 503 });
+      revalidatePath("/student/dashboard", "layout");
+      revalidatePath("/institution/dashboard", "layout");
+      revalidatePath("/counsellor/dashboard");
     }
   }
   return NextResponse.json({ received: true });

@@ -57,7 +57,7 @@ export function NotificationBell({ userId, href, appointmentHref }: { userId: st
       {open && <div className="notification-bell-menu" role="dialog" aria-label="Recent notifications">
         <div className="notification-bell-heading"><strong>Notifications</strong>{unreadCount > 0 && <button type="button" onClick={() => void markRead(null)} disabled={busy}>Mark all read</button>}</div>
         {items.length ? items.map((item) => (
-          <Link className={`notification-bell-item ${item.read_at ? "" : "unread"}`} href={["counselling_ten_minute", "counselling_started"].includes(item.notification_type) && item.related_entity_id ? `/counselling/join/${item.related_entity_id}` : item.notification_type.startsWith("counselling_") && item.related_entity_id ? `${appointmentHref}#appointment-${item.related_entity_id}` : href} key={item.id} onClick={() => { if (!item.read_at) void markRead(item.id); setOpen(false); }}>
+          <Link className={`notification-bell-item ${item.read_at ? "" : "unread"}`} href={`/notifications/${item.id}`} prefetch={false} key={item.id} onClick={() => { if (!item.read_at) void markRead(item.id); setOpen(false); }}>
             <strong>{item.title}</strong><span>{item.message}</span><small>{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(item.created_at))}</small>
           </Link>
         )) : <p className="notification-bell-empty">You’re all caught up.</p>}
