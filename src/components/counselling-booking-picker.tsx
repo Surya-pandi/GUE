@@ -35,7 +35,7 @@ export function CounsellingBookingPicker({ days, institutionId, timezone, resche
     {selected && <section className="counselling-confirmation">
       <h2>3. {rescheduleId ? "Confirm your new time" : "Confirm your appointment"}</h2>
       <p><strong>{new Intl.DateTimeFormat("en-IN", { timeZone: timezone, dateStyle: "full" }).format(new Date(selected))} · {timeLabel(selected)}</strong></p>
-      <p>Your university team will host the call. The private room opens 15 minutes before your appointment.</p>
+      <p>Your university team will host the call. When your counsellor starts, you will receive a website alert and can join immediately. Enable device alerts from the notification menu to receive them outside the website.</p>
       <ActionForm key={selected} action={requestCounsellingAction} submit={rescheduleId ? "Confirm reschedule" : "Book video counselling"}>
         <input type="hidden" name="institution_id" value={institutionId} />
         <input type="hidden" name="requested_starts_at" value={selected} />

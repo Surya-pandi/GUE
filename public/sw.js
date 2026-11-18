@@ -1,6 +1,22 @@
 const CACHE = "gue-offline-v2";
 const OFFLINE_URL = "/offline.html";
 
+self.addEventListener("push", (event) => {
+  let data;
+  try { data = event.data?.json(); } catch { return; }
+  if (!data || typeof data.url !== "string" || !/^\/counselling\/join\/[a-f0-9-]{36}$/.test(data.url)) return;
+  event.waitUntil(self.registration.showNotification("Your video session is ready", {
+    body: "Your counsellor has started. Tap to join your private room.",
+    icon: "/images/gue-logo.png", tag: data.tag, data: { url: data.url },
+  }));
+});
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const path = event.notification.data?.url;
+  if (typeof path !== "string" || !/^\/counselling\/join\/[a-f0-9-]{36}$/.test(path)) return;
+  event.waitUntil(self.clients.openWindow(new URL(path, self.location.origin).href));
+});
+
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.add(OFFLINE_URL)));
 });

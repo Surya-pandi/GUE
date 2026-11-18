@@ -1,7 +1,7 @@
 import { AccessToken } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { session } from "@/lib/auth";
-import { videoRoomTokenTtlSeconds } from "@/lib/video-session-access";
+import { hostStartedTokenTtlSeconds } from "@/lib/video-session-access";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +12,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { data: appointment, error } = await current.supabase
     .from("counselling_appointments")
-    .select("id,institution_id,room_name,counsellor_id,student_id,starts_at,ends_at,status")
+    .select("id,institution_id,room_name,counsellor_id,student_id,starts_at,ends_at,status,meeting_started_at,live_ends_at")
     .eq("id", id)
     .maybeSingle();
   if (error || !appointment) return NextResponse.json({ error: "Appointment not found." }, { status: 404 });
@@ -20,15 +20,9 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
   const isStudent = appointment.student_id === current.user.id;
   if (!isStudent && !canHost) return NextResponse.json({ error: "You are not a participant in this session." }, { status: 403 });
   if (appointment.status !== "confirmed") return NextResponse.json({ error: "This appointment is not confirmed." }, { status: 409 });
-  const tokenTtlSeconds = videoRoomTokenTtlSeconds(
-    appointment.starts_at,
-    appointment.ends_at,
-  );
+  const tokenTtlSeconds = hostStartedTokenTtlSeconds(appointment.meeting_started_at, appointment.live_ends_at);
   if (tokenTtlSeconds === null) {
-    const start = new Date(appointment.starts_at).getTime();
-    const error = Date.now() < start - 15 * 60_000
-      ? "The private room opens 15 minutes before the appointment."
-      : "The joining window has ended.";
+    const error = appointment.live_ends_at ? "The joining window has ended." : "Wait for the counsellor to start this session.";
     return NextResponse.json({ error }, { status: 403 });
   }
   const livekitUrl = process.env.LIVEKIT_URL;
@@ -45,7 +39,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
       metadata: JSON.stringify({ appointmentId: appointment.id, role: isStudent ? "student" : "counsellor" }),
     });
     token.addGrant({ roomJoin: true, room: appointment.room_name, canPublish: true, canSubscribe: true, canPublishData: true });
-    return NextResponse.json({ token: await token.toJwt(), serverUrl: livekitUrl, startsAt: appointment.starts_at, endsAt: appointment.ends_at }, {
+    return NextResponse.json({ token: await token.toJwt(), serverUrl: livekitUrl, startsAt: appointment.meeting_started_at, endsAt: appointment.live_ends_at }, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });
   } catch {

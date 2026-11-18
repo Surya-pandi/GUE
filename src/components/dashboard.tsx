@@ -34,7 +34,8 @@ import { safeExternal, uuid } from "@/lib/validation";
 import { canAccessInstitutionSection, canManageInstitutionSection } from "@/lib/institution-permissions";
 import { CourseEditor } from "@/components/course-editor";
 import { ScheduleForm } from "@/components/schedule-form";
-import { isMissingSchedulingTable } from "@/lib/scheduling-schema";
+import { isMissingSchedulingTable, isMissingHostSessionSchema } from "@/lib/scheduling-schema";
+import { CounsellingSetupNotice } from "@/components/counselling-setup-notice";
 import { UploadForm } from "@/components/upload-form";
 import {
   universitySteps,
@@ -695,9 +696,13 @@ export async function Dashboard({
   } else if (section === "counselling" && role === "student") {
     const { data: appointments, error } = await supabase
       .from("counselling_appointments")
-      .select("id,institution_id,counsellor_id,starts_at,ends_at,status,student_notes,counsellors(full_name,photo_url,department,specialization)")
+      .select("id,institution_id,counsellor_id,starts_at,ends_at,status,student_notes,live_ends_at,counsellors(full_name,photo_url,department,specialization)")
       .eq("student_id", user.id)
       .order("starts_at", { ascending: false });
+    if (isMissingHostSessionSchema(error)) {
+      console.error("Apply migration 042_host_started_counselling.sql to enable host-started sessions.");
+      return <CounsellingSetupNotice />;
+    }
     check(error);
     const institutionIds = [...new Set((appointments || []).map((item) => item.institution_id))];
     const appointmentIds = (appointments || []).map((item) => item.id);
@@ -710,14 +715,14 @@ export async function Dashboard({
     const institutionById = new Map((institutions || []).map((item) => [item.id, item]));
     const feedbackIds = new Set((feedback || []).map((item) => item.appointment_id));
     const now = Date.now();
-    const upcoming = (appointments || []).filter((item) => item.status === "confirmed" && new Date(item.ends_at).getTime() + 15 * 60_000 > now).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-    const elapsed = (appointments || []).filter(item => item.status === "confirmed" && new Date(item.ends_at).getTime() + 15 * 60_000 <= now);
+    const upcoming = (appointments || []).filter((item) => item.status === "confirmed" && (!item.live_ends_at || new Date(item.live_ends_at).getTime() + 15 * 60_000 > now)).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    const elapsed = (appointments || []).filter(item => item.status === "confirmed" && item.live_ends_at && new Date(item.live_ends_at).getTime() + 15 * 60_000 <= now);
     const completed = (appointments || []).filter((item) => item.status === "completed");
     const cancelled = (appointments || []).filter((item) => item.status === "cancelled" || item.status === "no_show");
     const card = (appointment: NonNullable<typeof appointments>[number]) => {
       const university = institutionById.get(appointment.institution_id);
       const counsellor = Array.isArray(appointment.counsellors) ? appointment.counsellors[0] : appointment.counsellors;
-      const canJoin = appointment.status === "confirmed" && now >= new Date(appointment.starts_at).getTime() - 15 * 60_000 && now <= new Date(appointment.ends_at).getTime() + 15 * 60_000;
+      const canJoin = appointment.status === "confirmed" && appointment.live_ends_at && now < new Date(appointment.live_ends_at).getTime() + 15 * 60_000;
       return (
         <article className="record booking-card" id={`appointment-${appointment.id}`} key={appointment.id}>
           <div className="record-top"><h3>{university?.name || "Video counselling"}</h3><Status value={appointment.status} /></div>
@@ -726,8 +731,8 @@ export async function Dashboard({
           {counsellor && <p>Counsellor: {counsellor.full_name}{counsellor.department ? ` · ${counsellor.department}` : ""}</p>}
           {appointment.student_notes && <p>Your notes: {appointment.student_notes}</p>}
           {university?.slug && <Link className="text-link" href={`/universities/${university.slug}`}>View university profile</Link>}
-          {appointment.status === "confirmed" && new Date(appointment.ends_at).getTime() + 15 * 60_000 > now && <p><Link className="button" href={`/counselling/join/${appointment.id}`}>{canJoin ? "Join video call" : "Open session and test devices"}</Link></p>}
-          {appointment.status === "confirmed" && new Date(appointment.starts_at).getTime() > now && (
+          {appointment.status === "confirmed" && (!appointment.live_ends_at || canJoin) && <p><Link className="button" href={`/counselling/join/${appointment.id}`}>{canJoin ? "Join live video call" : "Open waiting room"}</Link></p>}
+          {appointment.status === "confirmed" && !appointment.live_ends_at && new Date(appointment.starts_at).getTime() > now && (
             <div className="inline-actions">
               {university?.slug && <Link className="button secondary" href={`/universities/${university.slug}/availability?kind=counselling&reschedule=${appointment.id}`}>Reschedule</Link>}
               <ActionForm action={manageVideoCounsellingAction} submit="Cancel appointment">
@@ -789,7 +794,7 @@ export async function Dashboard({
         <p><LocalTime value={appointment.starts_at} /> to <LocalTime value={appointment.ends_at} /></p>
         {appointment.student_notes && <p>{appointment.student_notes}</p>}
         {appointment.status === "confirmed" && <>
-          {!appointment.counsellor_id && <Link className="button" href={`/counselling/join/${appointment.id}`}>Join video session</Link>}
+          {!appointment.counsellor_id && <Link className="button" href={`/counselling/join/${appointment.id}`}>Start or open video session</Link>}
           {new Date(appointment.starts_at).getTime() > Date.now() && <ActionForm action={reassignVideoCounsellingAction} submit="Save assignment">
             <Hidden values={{ appointment_id: appointment.id }} />
             <label className="field"><span>Counsellor (optional)</span><select name="counsellor_id" defaultValue={appointment.counsellor_id || "university"}>
@@ -1005,6 +1010,7 @@ export async function Dashboard({
             <article className="record" key={n.id}>
               <h3>{n.title}</h3>
               <p>{n.message}</p>
+              {n.notification_type === "counselling_started" && n.related_entity_id && <Link className="button" href={`/counselling/join/${n.related_entity_id}`}>Join video session</Link>}
               <p className="subtle">
                 <LocalTime value={n.created_at} />
               </p>

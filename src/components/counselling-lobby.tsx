@@ -1,21 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { VideoDeviceCheck } from "@/components/video-device-check";
 
-export function CounsellingLobby({ opensAt }: { opensAt: number }) {
+export function CounsellingLobby() {
   const router = useRouter();
-  const [minutes, setMinutes] = useState<number | null>(null);
   useEffect(() => {
-    const update = () => {
-      const remaining = Math.max(0, Math.ceil((opensAt - Date.now()) / 60_000));
-      setMinutes(remaining);
-      if (!remaining) router.refresh();
-    };
-    update();
-    const timer = window.setInterval(update, 15_000);
+    const timer = window.setInterval(() => router.refresh(), 5000);
     return () => window.clearInterval(timer);
-  }, [opensAt, router]);
-  return <><p role="status">{minutes === null ? "Checking room opening time…" : minutes > 0 ? `Room opens in ${minutes} minutes. This page will update automatically.` : "Your room is opening…"}</p><VideoDeviceCheck /></>;
+  }, [router]);
+  return <><p role="status">Your counsellor can start at any time. This page will open the room automatically when they start.</p><VideoDeviceCheck /></>;
 }

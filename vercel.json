@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "schedules": {
+    "counselling-alerts": {
+      "schedule": "* * * * *",
+      "path": "/api/cron/counselling-alerts",
+      "requestMethod": "GET"
+    },
     "email-worker": {
       "schedule": "*/15 * * * *",
       "path": "/api/cron/email",

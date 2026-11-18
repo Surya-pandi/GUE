@@ -156,7 +156,7 @@ export function ScheduleForm({
         <h3>What students can book this week</h3>
         <p>This reflects your saved schedule, existing bookings, blocks and holidays.</p>
         <div className="counselling-days">{availabilityPreview.map(day => <div className="counselling-day" key={day.date}><strong>{new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day.date}T12:00:00Z`))}</strong><span>{day.count === null ? "Could not load" : `${day.count} open times`}</span></div>)}</div>
-        <p className="form-note">Students must book at least {minNoticeMinutes} minutes ahead, up to {maxAdvanceDays} days in advance. To try a call today, publish hours with a full one-hour session still ahead. Join from appointments up to 15 minutes before the start.</p>
+        <p className="form-note">Students must book at least {minNoticeMinutes} minutes ahead, up to {maxAdvanceDays} days in advance. Once booked, the host can start at any time from appointments and notify the student to join.</p>
       </section>
 
       <details open className="availability-service-panel" id="weekly-counselling-schedule">

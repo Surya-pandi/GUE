@@ -1,4 +1,6 @@
 import { requireUser } from "@/lib/auth";
+import { isMissingHostSessionSchema } from "@/lib/scheduling-schema";
+import { CounsellingSetupNotice } from "@/components/counselling-setup-notice";
 import { saveCounsellorHoursAction, saveCounsellorExceptionAction } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
 import { CounsellorBreakToggle } from "@/components/counsellor-break-toggle";
@@ -22,10 +24,14 @@ export default async function CounsellorDashboard() {
   if (!counsellor) return <main className="container"><Empty title="Counsellor profile not found">Ask your university administrator to resend or review your counsellor invitation.</Empty></main>;
 
   const [{ data: appointments, error: appointmentError }, { data: hours, error: hoursError }, { data: university }] = await Promise.all([
-    supabase.from("counselling_appointments").select("id,student_id,starts_at,ends_at,status,student_notes,meeting_started_at,student_attended,counsellor_attended").eq("counsellor_id", counsellor.id).order("starts_at", { ascending: true }).limit(100),
+    supabase.from("counselling_appointments").select("id,student_id,starts_at,ends_at,status,student_notes,meeting_started_at,live_ends_at,student_attended,counsellor_attended").eq("counsellor_id", counsellor.id).order("starts_at", { ascending: true }).limit(100),
     supabase.from("counsellor_working_hours").select("weekday,starts_at,ends_at,break_starts_at,break_ends_at,timezone").eq("counsellor_id", counsellor.id).order("weekday"),
     supabase.from("institutions").select("name,slug,counselling_timezone").eq("id", counsellor.institution_id).maybeSingle(),
   ]);
+  if (isMissingHostSessionSchema(appointmentError)) {
+    console.error("Apply migration 042_host_started_counselling.sql to enable host-started sessions.");
+    return <CounsellingSetupNotice />;
+  }
   if (appointmentError || hoursError) throw new Error("Your counselling workspace could not be loaded.");
   const studentIds = [...new Set((appointments || []).map((appointment) => appointment.student_id))];
   const { data: students } = studentIds.length
@@ -34,8 +40,8 @@ export default async function CounsellorDashboard() {
   const names = new Map((students || []).map((student) => [student.id, student]));
   const timezone = hours?.[0]?.timezone || university?.counselling_timezone || "Asia/Kolkata";
   const now = Date.now();
-  const upcoming = (appointments || []).filter((appointment) => appointment.status === "confirmed" && new Date(appointment.ends_at).getTime() > now);
-  const past = (appointments || []).filter((appointment) => appointment.status !== "confirmed" || new Date(appointment.ends_at).getTime() <= now);
+  const upcoming = (appointments || []).filter((appointment) => appointment.status === "confirmed" && (!appointment.live_ends_at || new Date(appointment.live_ends_at).getTime() + 15 * 60_000 > now));
+  const past = (appointments || []).filter((appointment) => appointment.status !== "confirmed" || (appointment.live_ends_at && new Date(appointment.live_ends_at).getTime() + 15 * 60_000 <= now));
 
   return (
     <main className="container dashboard-main" style={{ maxWidth: 1120, margin: "0 auto", paddingTop: 36, paddingBottom: 70 }}>
@@ -79,14 +85,13 @@ export default async function CounsellorDashboard() {
       <h2>Upcoming appointments</h2>
       {upcoming.length ? upcoming.map((appointment) => {
         const student = names.get(appointment.student_id);
-        const joinable = Date.now() >= new Date(appointment.starts_at).getTime() - 15 * 60_000 && Date.now() <= new Date(appointment.ends_at).getTime() + 15 * 60_000;
         return (
           <article className="record" key={appointment.id} id={`appointment-${appointment.id}`}>
             <div className="record-top"><h3>{student?.full_name || "Student"}</h3><span className="status confirmed">confirmed</span></div>
             <p>{dateTime(appointment.starts_at, timezone)} ({timezone}) · 60 minutes</p>
             {student?.phone && <p>Student phone: {student.phone}</p>}
             {appointment.student_notes && <p>Student notes: {appointment.student_notes}</p>}
-            {joinable ? <a className="button" href={`/counselling/join/${appointment.id}`}>Join video counselling</a> : <p>The private room opens 15 minutes before the appointment.</p>}
+            <a className="button" href={`/counselling/join/${appointment.id}`}>{appointment.live_ends_at ? "Return to live session" : "Start video session"}</a>
           </article>
         );
       }) : <Empty title="No upcoming appointments">New confirmed bookings will appear here.</Empty>}

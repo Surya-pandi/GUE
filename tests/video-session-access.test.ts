@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { videoRoomTokenTtlSeconds } from "../src/lib/video-session-access";
+import { videoRoomTokenTtlSeconds, hostStartedTokenTtlSeconds } from "../src/lib/video-session-access";
 
 test("video token lifetime never exceeds the appointment join window", () => {
   const startsAt = "2035-01-01T10:00:00.000Z";
@@ -13,4 +13,14 @@ test("video token lifetime never exceeds the appointment join window", () => {
   assert.equal(videoRoomTokenTtlSeconds(startsAt, endsAt, closesAt), null);
   assert.equal(videoRoomTokenTtlSeconds(startsAt, endsAt, opensAt - 1), null);
   assert.equal(videoRoomTokenTtlSeconds("invalid", endsAt, opensAt), null);
+});
+
+test("a host start opens the room independently of the scheduled date", () => {
+  const start = "2035-01-01T10:00:00Z";
+  const end = "2035-01-01T11:00:00Z";
+  assert.equal(hostStartedTokenTtlSeconds(null, null, Date.parse(start)), null);
+  assert.equal(hostStartedTokenTtlSeconds(start, end, Date.parse(start)), 75 * 60);
+  assert.equal(hostStartedTokenTtlSeconds(start, end, Date.parse(start) - 1), null);
+  assert.equal(hostStartedTokenTtlSeconds(start, end, Date.parse(end) + 15 * 60000), null);
+  assert.equal(hostStartedTokenTtlSeconds("invalid", end), null);
 });

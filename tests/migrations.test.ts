@@ -4,6 +4,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
+import { checkHostStartedCounselling } from "./host-started-counselling";
 
 for (const repair of [false, true]) {
 test(repair ? "the counselling repair installs missing tables after migration 038" : "the complete migration chain applies in numeric order", async () => {
@@ -35,6 +36,7 @@ test(repair ? "the counselling repair installs missing tables after migration 03
  assert.equal((await db.query("select * from public.counselling_appointments")).rows.length,0);
  assert.equal((await db.query("select * from public.institution_counselling_weekly_hours")).rows.length,0);
  assert.equal((await db.query("select * from public.institution_counselling_blocks")).rows.length,0);
+ if (!repair) await checkHostStartedCounselling(db);
  } finally { await db.close(); }
 });
 }
