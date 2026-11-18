@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { isMissingSchedulingTable } from "../src/lib/scheduling-schema";
+
+test("missing scheduling migrations are distinguished from permission and network failures", () => {
+  assert.equal(isMissingSchedulingTable({ code: "PGRST205", message: "Could not find the table 'public.institution_counselling_weekly_hours' in the schema cache" }), true);
+  assert.equal(isMissingSchedulingTable({ code: "42P01", message: 'relation "public.institution_counselling_blocks" does not exist' }), true);
+  assert.equal(isMissingSchedulingTable({ code: "42501", message: "permission denied for table institution_counselling_weekly_hours" }), false);
+  assert.equal(isMissingSchedulingTable({ code: "PGRST205", message: "Could not find another_table" }), false);
+  assert.equal(isMissingSchedulingTable({ message: "fetch failed" }), false);
+  assert.equal(isMissingSchedulingTable(null), false);
+});

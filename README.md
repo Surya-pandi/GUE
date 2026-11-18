@@ -1,23 +1,24 @@
 # GLOBAL UNIVERSITY EXPO
 
-A Next.js App Router / TypeScript university discovery portal, built for Supabase PostgreSQL, Auth, and Storage. Branding is configurable. The repository contains the application, 34 SQL migrations, authorization tests, and deployment configuration.
+A Next.js App Router / TypeScript university discovery portal, built for Supabase PostgreSQL, Auth, and Storage. Branding is configurable. The repository contains the application, 41 SQL migrations, authorization tests, and deployment configuration.
 
 ## Run locally
 
 ```powershell
 npm ci
-Copy-Item .env.example .env.local
 npm run dev
 ```
+
+Create `.env.local` with your Supabase and SMTP settings before using account or email features. Keep it private and do not commit it.
 
 Open http://localhost:3000. The landing page is public, with its video hero, editorial journey panel with an orbital illustration and staggered discovery cards, study streams, and information sections. Visitors must register and log in before accessing university listings, profiles, courses, comparisons, or search suggestions. Signed-out visitors see a login invitation instead of university records on the landing page; discovery links and search submissions send them through login and preserve their destination. With blank Supabase variables, account forms explain that services are not connected. There are no fake university records, reviews, analytics, meeting links, or local mock accounts.
 
 ## Connect Supabase
 
-The `.env.example` template contains the Supabase URL, legacy anon key, and an optional server-only service-role key. Only the URL and anon key are needed for local authentication and database access. Branding and background videos use their built-in defaults. For deployment, also set `NEXT_PUBLIC_SITE_URL` to your website's public URL so verification and password-reset links return to the correct site.
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` for local authentication and database access. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only. Branding and background videos use their built-in defaults. For deployment, also set `NEXT_PUBLIC_SITE_URL` to your website's public URL so verification and password-reset links return to the correct site.
 
 1. Create a Supabase project. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`. Existing `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` settings remain supported as a fallback. Keep `SUPABASE_SERVICE_ROLE_KEY` server-only; it is not used for login or registration.
-2. Apply migrations 001 through 034 in numeric order using the Supabase SQL editor or migration tooling against the project database. Migration 028 disables booking actions while preserving availability slots and history. Migration 030 enables the campus-visit request and two-step confirmation flow. Migration 031 restores online counselling requests for published 60-minute slots and university confirmation. Migration 032 enables live dashboard notification popups and university-side booking notifications. Migration 033 removes unused video-room signaling while preserving appointment scheduling. Migration 034 adds dashboard alerts and email receipts for saved universities and enquiries.
+2. Apply migrations 001 through 041 in numeric order using the Supabase SQL editor or migration tooling against the project database. Migration 037 adds counsellors, schedule rules, holidays, blackout ranges, secure appointments, overlap constraints, notifications, and reminder tracking. Migration 038 updates university favourite emails. It does not delete historical booking data.
 3. In Supabase Auth, enable email verification, configure production SMTP, set the Site URL, and allow `http://localhost:3000/auth/callback` plus your production `/auth/callback` URL. Use PKCE-compatible confirmation/recovery email templates that return to the configured redirect URL. The callback exchanges the authorization code and preserves the session cookie.
 4. Configure Auth signup/login/recovery rate limits and bot protection appropriate to your launch traffic. Auth endpoint throttling is owned by Supabase; application mutations also have database rate limits. Test the confirmation and password-recovery flow on the actual project before launch.
 5. Create the intended administrator in Supabase Authentication (or register normally) and confirm its email. Copy its User UID. Open `supabase/admin-setup.sql`, replace `YOUR-USER-UUID` with that UUID, and run it in the trusted Supabase SQL editor. It creates or updates only that account?s profile with the `super_admin` role. The simplified setup script does not verify email confirmation or write an audit entry. Do not expose this setup script as an application endpoint.
@@ -30,10 +31,13 @@ Never put an admin-assignment function in browser code or grant profile-role wri
 - Public: landing page, login, student/institution registration, email callback, password recovery, privacy, and terms. The email worker independently requires its cron secret.
 - Signed-in discovery: search universities by name, location, and published course names; URL-based filters, pagination, course discovery, institution detail pages, shortlist comparison, and external maps/tours. Login preserves the requested destination. Successful student registration opens `/student/details` to collect name, passing year, optional marks, optional cutoff, mobile number and parent phone. The registered email is displayed read-only. Email verification, when enabled, leads to the same details page. Saving opens the student dashboard; students without a completed profile are directed to details when opening their dashboard. Existing students will also need to complete these details.
 - Student: verified account, editable profile and interests, saved institutions, enquiries, notifications, password recovery, and a reviewed account-deletion request.
-- Institution: pending application, profile/course editing, private verification uploads, campus photography and tour submissions, enquiries, and permission-scoped existing-account staff management.
+- Institution: pending application, profile/course editing, private verification uploads, campus photography and tour submissions, enquiries, permission-scoped staff management, and counsellor invitations, schedules, holidays, and future-session reassignment.
+- Counsellor: invited individual sign-in, weekly hours and breaks, unavailable dates, assigned student appointments, attendance history, and private video sessions.
 - Administrator: institution review and publication, private document review, explicit public-media approval, course categories, student list, audit log, and account-retention settings.
 
 Completed university profiles and their course changes publish automatically. Photos are enabled automatically and appear when their university is published; upload only images intended for students. Verification documents stay in a private bucket and are retrieved with short-lived signed download URLs. The media and document permissions are distinct. Owners may manage their institution; staff receive only explicitly assigned permissions.
+
+Each new favourite sends an email to the university's registered email address. Repeated save clicks while the favourite exists do not send duplicates. Removing a favourite and adding it again sends a new email. Student name and email are included in the transactional email copies to the student and university contacts, never in public profiles or dashboard notifications.
 
 All application table writes go through a narrow set of authorization-checking SQL functions. Users cannot write roles, verification status, or audit logs directly. RLS limits reads, including private reviews and each student's records. The web application uses the user's Supabase session, not a service-role bypass. Only the email worker uses the server-only service-role key.
 
@@ -50,21 +54,58 @@ The admin workspace includes live platform counts, application review, universit
 
 Every removal, restoration, and permanent deletion checks the current administrator role in both the server action and the database. No application UI can promote an account. Database tests cover role rejection, confirmation checks, privileged-account protection, cascades, audit history, and cleanup retention. Test live sign-in and Storage cleanup on your Supabase project after applying the migrations.
 
-## Booking behavior
+## Video counselling
 
 Times are stored as `timestamptz` in UTC. The scheduling form converts the browser's local selection to an explicit UTC instant. Bookings display the browser's time zone after hydration, with a consistent India-time server fallback.
 
-Students can request a published 60-minute online counselling appointment or campus-visit window from a university profile. Universities set weekly opening hours or add one-time appointment times. Students choose a published date and time; the university confirms it or moves it to another published time. Both sides can review the appointment status and scheduled time on their dashboards and receive booking notifications. The portal schedules appointments but does not provide or launch a video call.
+University managers invite counsellors by email; each invitation creates an individual Supabase Auth account without giving the university a password. Counsellors set weekly hours, breaks, and one-off unavailable periods. University managers configure timezone, minimum notice, maximum advance booking, and holidays. The default session duration is 60 minutes. Slot lookup and assignment run on the server; database exclusion constraints prevent counsellor and student overlaps even during simultaneous requests. A session is confirmed immediately with the university team; counsellor assignment is optional. Migration 039 stores university weekly hours, and 040 allows bookings without a counsellor, with one university-hosted session at a time. Managers can assign a counsellor later from Counselling requests or return a future booking to the university team. Existing sessions remain intact if a counsellor is deactivated, and managers can reassign future sessions to an active counsellor whose schedule permits that time.
+
+The private LiveKit join route issues a room-scoped, short-lived token only after checking the signed-in user is the student, assigned counsellor, or an authorized university booking manager for a session without a counsellor. Camera and microphone start off; screen sharing, waiting status, leave, counsellor-controlled 15-minute extensions, and explicit end-for-everyone are supported. Signed LiveKit webhooks record participant attendance and session start/end. A scheduled end time alone does not mark an appointment completed. Calls are not recorded. Students can cancel or reschedule future appointments from their session list and provide one rating and optional feedback after completion.
+
+Students and counsellors receive saved dashboard notifications, an in-header unread-count dropdown, transactional confirmation email, and a 10-minute email/in-app reminder. Reminder delivery is claimed transactionally and retried with a unique delivery row per appointment and recipient. The Supabase reminder function runs once a minute and does not use Vercel Hobby cron for minute-level work.
 
 Students can cancel or request rescheduling before the configured cutoff (default 24 hours). Rescheduling is a **request-and-rebook workflow**: staff communicate an alternative, close the old request, and the student books an available replacement. It is not an automatic calendar move. Staff can only mark confirmed sessions complete after they start.
 
 ## Email delivery
 
-Application emails use SMTP with the Hostinger mailbox app password. Set server-only `SMTP_HOST=smtp.hostinger.com`, `SMTP_PORT=465`, `SMTP_USER` to the full mailbox address, and `SMTP_PASS` to its app password. Set `EMAIL_FROM` to that same mailbox, plus `SUPABASE_SERVICE_ROLE_KEY` and a high-entropy `CRON_SECRET`. Port 587 is also supported with STARTTLS. Keep all credentials out of browser code and git. Auth confirmation/recovery mail is sent by Supabase's own SMTP configuration, independently of the application outbox.
+Application outbox emails and counselling confirmations/reminders use SMTP through Nodemailer. Auth confirmation/recovery mail is sent by Supabase's own SMTP configuration, independently of the application outbox. Keep SMTP credentials server-side and out of git. Configure the same SMTP host, port, username, password, and sender for the Vercel app and the Supabase reminder function. Supabase Edge Functions block outbound ports 25 and 587, so use an SMTP provider endpoint reachable on port 465 for the reminder function.
 
 Application notifications and outbox insertion share the database transaction. `/api/cron/email` requires `Authorization: Bearer <CRON_SECRET>` and claims at most 20 queued emails with `FOR UPDATE SKIP LOCKED`. Delivery retries with backoff and stops after eight attempts. Monitor failed/exhausted rows in `email_outbox`. SMTP cannot guarantee exactly-once delivery if the server accepts a message but the queue update fails.
 
-`vercel.json` uses Vercel Schedules to invoke the email worker every 15 minutes. On Hobby, runs can be delayed within Vercel's 15-minute jitter window. Email delivery remains disabled until SMTP credentials, `SUPABASE_SERVICE_ROLE_KEY`, `EMAIL_FROM`, and `CRON_SECRET` are configured in the deployment environment. Hostinger's current SMTP settings are `smtp.hostinger.com:465` with SSL, or port 587 with STARTTLS. Generate a separate mailbox app password in Hostinger hPanel and revoke it there if it is compromised. See [Hostinger SMTP settings](https://www.hostinger.com/support/1575756-how-to-get-email-account-configuration-details-for-hostinger-email), [Hostinger app passwords](https://www.hostinger.com/support/how-to-create-an-app-password-for-hostinger-email/), and [Vercel Schedules](https://vercel.com/docs/schedules).
+`vercel.json` invokes the general outbox worker every 15 minutes, which fits Vercel Hobby schedules; counselling reminders are separate and run from Supabase Cron. Add `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` to Vercel.
+
+### Supabase reminder worker setup
+
+1. Deploy `supabase/functions/counselling-reminders` with the Supabase CLI and set the function secrets `SMTP_HOST`, `SMTP_PORT` (use `465`), `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`, `SUPABASE_SERVICE_ROLE_KEY`, `GUXPO_SITE_URL`, and a unique `REMINDER_WORKER_SECRET`. The function is configured with `verify_jwt = false`; it rejects requests without the separate `x-worker-secret` value.
+2. Enable Supabase `pg_cron`, `pg_net`, and Vault. Store the Supabase project URL, service key, and the same worker secret in Vault using the Supabase SQL editor (enter actual secret values there; never commit them):
+
+   ```sql
+   select vault.create_secret('https://YOUR-PROJECT.supabase.co', 'project_url');
+   select vault.create_secret('YOUR-SUPABASE-SERVICE-ROLE-KEY', 'service_key');
+   select vault.create_secret('YOUR-REMINDER-WORKER-SECRET', 'worker_secret');
+   ```
+
+3. Schedule the worker once per minute:
+
+   ```sql
+   select cron.schedule(
+     'guxpo-counselling-reminders', '* * * * *',
+     $$ select net.http_post(
+       url := (select decrypted_secret from vault.decrypted_secrets where name='project_url') || '/functions/v1/counselling-reminders',
+       headers := jsonb_build_object(
+         'Content-Type','application/json',
+         'apikey',(select decrypted_secret from vault.decrypted_secrets where name='service_key'),
+         'x-worker-secret',(select decrypted_secret from vault.decrypted_secrets where name='worker_secret')
+       ), body := '{}'::jsonb
+     ); $$
+   );
+   ```
+
+   Check job history in Supabase Cron and inspect `counselling_reminder_deliveries` for failures. The database claim function uses row locks and delivery uniqueness, so overlapping invocations cannot claim the same unexpired lease.
+
+### LiveKit server setup
+
+Set `LIVEKIT_URL` (the secure `wss://` public URL), `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` on Vercel only. Configure the LiveKit server with the matching key/secret and add its webhook destination as `https://guxpo.com/api/webhooks/livekit`. Do not enable recording/egress for this deployment. For self-hosting, use the LiveKit VM deployment guide or Docker Compose behind trusted TLS; expose the required WebRTC UDP range and TCP fallback in the cloud firewall. A free LiveKit server binary still needs a paid VM, public IP/domain, TLS, bandwidth, and ongoing maintenance; media egress and network capacity are real costs. See [LiveKit deployment](https://docs.livekit.io/transport/self-hosting/deployment/) and [LiveKit ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/).
 
 ## Installable app (PWA)
 
@@ -96,15 +137,15 @@ npm start
 node scripts/smoke.mjs
 ```
 
-Database tests use PGlite (PostgreSQL in WebAssembly) with Supabase Auth/Storage schema stubs. They execute all migrations and exercise actual RLS, function grants, role escalation defenses, overlap constraints, capacity accounting, cancellation, reporting access, and publication. They are not a substitute for live Supabase Auth, PostgREST, Storage, SMTP, or multi-connection load tests.
+Database tests use PGlite (PostgreSQL in WebAssembly) with Supabase Auth/Storage schema stubs. They exercise migrations, RLS, role escalation defenses, overlap constraints, capacity accounting, cancellation, reporting access, and publication. They are not a substitute for live Supabase Auth, PostgREST, Storage, SMTP, LiveKit, or multi-connection load tests.
 
 ## Vercel deployment and launch
 
 Import this repository into Vercel using the Next.js preset. Install with `npm ci`, build with `npm run build`, and configure the environment variables before building. Set the production canonical URL and Supabase redirect allowlist. This repository has not been deployed or connected to a live Supabase project.
 
-Before a public launch, supply the operator's identity/contact and final legal/privacy text, real verified institution records, approved brand/media assets, production SMTP/email configuration, monitoring, and backup/retention procedures. The privacy and terms routes transparently identify the missing operator-specific details.
+Before a public launch, supply the operator's identity/contact and final legal/privacy text, real verified institution records, approved brand/media assets, an authenticated SMTP sender, LiveKit hosting and webhook configuration, monitoring, and backup/retention procedures. The privacy and terms routes transparently identify the missing operator-specific details.
 
-Account deletion and record retention require an administrator procedure; the configured retention period is policy metadata, not an automatic cleanup job. To delete an account, review its request and dependent institution/audit records, apply the operator's retention/anonymization policy, then delete the Auth account using trusted administration. Staff access uses registered accounts; email invitations are not implemented.
+Account deletion and record retention require an administrator procedure; the configured retention period is policy metadata, not an automatic cleanup job. To delete an account, review its request and dependent institution/audit records, apply the operator's retention/anonymization policy, then delete the Auth account using trusted administration.
 
 Browser-based visual and live service testing require a connected browser and real service configuration. In this build session the in-app browser was unavailable, so no claim of completed visual or live integration QA is made.
 
@@ -145,3 +186,5 @@ Apply `021_automatic_university_publication.sql` after migration 020 to eliminat
 ### Availability checks
 
 Students can check online counselling and campus-visit times separately from a university profile. Counselling appointments are 60 minutes; campus-visit results show opening and closing times plus remaining visitor places. Universities can publish weekly hours for both services or add one-time exceptions. Students can request a listed time, and universities manage counselling confirmations from their dashboard.
+
+Migration `041_counselling_host_permissions.sql` unifies host authorization for joining, ending and extending video sessions, requires active counsellor/staff membership, and excludes previous hosts from pending reminder deliveries. Apply it before deploying the updated video routes.

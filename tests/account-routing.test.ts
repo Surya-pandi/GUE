@@ -23,6 +23,10 @@ test("university representatives resume their application before receiving an ow
     "/institution/dashboard",
   );
   assert.equal(
+    accountDestination("institution_staff", "counsellor"),
+    "/counsellor/dashboard",
+  );
+  assert.equal(
     accountDestination(
       "institution_owner",
       "institution",

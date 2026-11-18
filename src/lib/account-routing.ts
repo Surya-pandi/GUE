@@ -11,6 +11,10 @@ export function accountDestination(
   const path = next.split(/[?#]/)[0].replace(/\/+$/, "");
   if (role === "student" && accountType === "institution")
     return "/register/institution?step=application";
+  if (role === "institution_staff" && accountType === "counsellor")
+    return next === "/dashboard" || next === "/login" || next === "/register"
+      ? "/counsellor/dashboard"
+      : next;
   if (
     ["/dashboard", "/login", "/register", "/register/institution"].includes(
       path,

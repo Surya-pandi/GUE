@@ -1,0 +1,48 @@
+"use client";
+
+import { useState } from "react";
+import { ActionForm } from "@/components/action-form";
+import { requestCounsellingAction } from "@/app/actions";
+
+export type CounsellingDay = { date: string; times: string[]; failed: boolean };
+
+export function CounsellingBookingPicker({ days, institutionId, timezone, rescheduleId }: {
+  days: CounsellingDay[]; institutionId: string; timezone: string; rescheduleId: string;
+}) {
+  const [date, setDate] = useState(days.find(day => day.times.length)?.date || days[0].date);
+  const [selected, setSelected] = useState("");
+  const day = days.find(day => day.date === date)!;
+  const timeLabel = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
+  return <div className="counselling-picker">
+    <h2>1. Choose an available day</h2>
+    <p>All times are in {timezone}. Each video appointment lasts 60 minutes.</p>
+    <div className="counselling-days" aria-label="Appointment dates">
+      {days.map(item => <button type="button" key={item.date} aria-pressed={date === item.date}
+        className={`counselling-day ${date === item.date ? "selected" : ""}`}
+        onClick={() => { setDate(item.date); setSelected(""); }}>
+        <strong>{new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }).format(new Date(`${item.date}T12:00:00Z`))}</strong>
+        <span>{item.failed ? "Check unavailable" : item.times.length ? `${item.times.length} available` : "No times"}</span>
+      </button>)}
+    </div>
+    <div aria-live="polite">
+      {day.failed ? <p className="alert error">We couldn’t load this day. Refresh the page to try again.</p> : !day.times.length ? <p className="availability-result">No open times on this day. Choose another day or browse the next week.</p> : <>
+        <h2>2. Pick a time</h2>
+        <div className="counselling-times" aria-label="Available appointment times">
+          {day.times.map(time => <button type="button" key={time} className={`button ${selected === time ? "" : "secondary"}`} aria-pressed={selected === time} onClick={() => setSelected(time)}>{timeLabel(time)}</button>)}
+        </div>
+      </>}
+    </div>
+    {selected && <section className="counselling-confirmation">
+      <h2>3. {rescheduleId ? "Confirm your new time" : "Confirm your appointment"}</h2>
+      <p><strong>{new Intl.DateTimeFormat("en-IN", { timeZone: timezone, dateStyle: "full" }).format(new Date(selected))} · {timeLabel(selected)}</strong></p>
+      <p>Your university team will host the call. The private room opens 15 minutes before your appointment.</p>
+      <ActionForm key={selected} action={requestCounsellingAction} submit={rescheduleId ? "Confirm reschedule" : "Book video counselling"}>
+        <input type="hidden" name="institution_id" value={institutionId} />
+        <input type="hidden" name="requested_starts_at" value={selected} />
+        {rescheduleId && <input type="hidden" name="reschedule_id" value={rescheduleId} />}
+        {rescheduleId ? <p>Your original appointment notes will be kept. Your existing appointment is replaced only when the new time is successfully booked.</p> : <label className="field"><span>What would you like to discuss? (optional)</span><textarea name="notes" maxLength={2000} rows={3} /></label>}
+        <p className="form-note">Your time is reserved when confirmation succeeds. If someone books it first, refresh and choose another time.</p>
+      </ActionForm>
+    </section>}
+  </div>;
+}

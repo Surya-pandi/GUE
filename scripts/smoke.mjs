@@ -181,3 +181,14 @@ assert.ok(
 console.log(
   "HTTP smoke checks passed: branding, public routes, protected pages/APIs, and auth handoff.",
 );
+
+// Provider webhooks must reach signature verification without a browser login.
+const webhook = await fetch(base + "/api/webhooks/livekit", {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: "{}",
+});
+assert.ok([401, 503].includes(webhook.status));
+assert.ok(["Invalid webhook signature.", "Webhook is not configured."].includes((await webhook.json()).error));
+for (const action of ["token", "extend", "end"]) {
+  assert.equal((await fetch(base + `/api/counselling/00000000-0000-4000-8000-000000000001/${action}`, { method: "POST" })).status,401);
+}
+console.log("PASS video API authentication and webhook signature gate");

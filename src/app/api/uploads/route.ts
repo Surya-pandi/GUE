@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { session } from "@/lib/auth";
+import { serviceDb } from "@/lib/supabase/admin";
+import { isSameRequestOrigin } from "@/lib/request-origin";
 import { uuid } from "@/lib/validation";
-import { config } from "@/lib/config";
 import {
   mediaCategories,
   universitySteps,
@@ -9,7 +10,7 @@ import {
   type UniversitySetup,
 } from "@/lib/university-setup";
 export async function POST(request: Request) {
-  if (request.headers.get("origin") !== new URL(config.url).origin)
+  if (!isSameRequestOrigin(request.headers.get("origin"), request.url))
     return NextResponse.json({ error: "Invalid origin." }, { status: 403 });
   const s = await session();
   if (!s)
@@ -107,15 +108,25 @@ export async function POST(request: Request) {
         category,
       },
     );
-    if (recordError)
+    if (recordError) {
+      let cleanedUp = false;
+      try {
+        const { error: cleanupError } = await serviceDb()
+          .storage.from("institution-private-documents").remove([path]);
+        cleanedUp = !cleanupError;
+      } catch {
+        cleanedUp = false;
+      }
       return NextResponse.json(
         {
-          error:
-            "The file was received but could not be registered. Contact the platform team before retrying.",
-          retryable: false,
+          error: cleanedUp
+            ? "The upload could not be registered and has been cleaned up. Please try again."
+            : "The file was received but could not be registered. Contact the platform team before retrying.",
+          retryable: cleanedUp,
         },
-        { status: 400 },
+        { status: cleanedUp ? 503 : 500 },
       );
+    }
     let nextPath: string | undefined;
     if (form.get("continue_setup") === "true") {
       const { data: progress, error: progressError } = await s.supabase.rpc(

@@ -31,8 +31,10 @@ import { manageAction, logoutAction } from "@/app/actions";
 import { streams, facilities } from "@/lib/config";
 import { Params, scalar, Institution } from "@/lib/data";
 import { safeExternal, uuid } from "@/lib/validation";
+import { canAccessInstitutionSection, canManageInstitutionSection } from "@/lib/institution-permissions";
 import { CourseEditor } from "@/components/course-editor";
 import { ScheduleForm } from "@/components/schedule-form";
+import { isMissingSchedulingTable } from "@/lib/scheduling-schema";
 import { UploadForm } from "@/components/upload-form";
 import {
   universitySteps,
@@ -51,6 +53,15 @@ import {
   confirmCounsellingAction,
   decideCampusVisitAction,
   studentConfirmCampusVisitAction,
+  inviteCounsellorAction,
+  manageVideoCounsellingAction,
+  submitCounsellingFeedbackAction,
+  updateCounsellorAction,
+  markAllNotificationsReadAction,
+  saveUniversityCounsellingPolicyAction,
+  saveCounsellingHolidayAction,
+  saveCounsellorExceptionAction,
+  reassignVideoCounsellingAction,
 } from "@/app/actions";
 import {
   adminLogoutAction,
@@ -80,6 +91,7 @@ const menus = {
     ["courses", "Courses", BookOpen],
     ["gallery", "Gallery & tours", Image],
     ["schedule", "Availability", CalendarDays],
+    ["counsellors", "Manage counsellors", Users],
     ["counselling-requests", "Counselling requests", CalendarDays],
     ["visit-requests", "Visit requests", CalendarDays],
     ["enquiries", "Enquiries", MessageSquare],
@@ -96,6 +108,7 @@ const menus = {
     ["students", "Students", Users],
     ["catalog", "Course catalog", BookOpen],
     ["enquiries", "Enquiries", MessageSquare],
+    ["counselling-reports", "Counselling reports", CalendarDays],
     ["audit", "Audit logs", ScrollText],
     ["settings", "Platform settings", Settings],
   ],
@@ -114,9 +127,11 @@ function Status({ value }: { value: string }) {
     <span className={`status ${value}`}>{value.replaceAll("_", " ")}</span>
   );
 }
-function check(error: { message: string } | null) {
-  if (error)
+function check(error: { message: string; code?: string } | null) {
+  if (error) {
+    console.error("Dashboard query failed:", error.code, error.message);
     throw new Error("Dashboard data could not be loaded. Please try again.");
+  }
 }
 export async function Dashboard({
   role,
@@ -141,10 +156,11 @@ export async function Dashboard({
   const base = `/${role}/dashboard`;
   const { supabase, user, profile } = s;
   let institution: ManagedInstitution | null = null;
+  let institutionPermissions = new Set<string>();
   if (role === "institution") {
     const { data: memberships, error: membershipError } = await supabase
       .from("institution_staff")
-      .select("institution_id")
+      .select("institution_id,permissions")
       .eq("user_id", user.id)
       .eq("status", "active");
     check(membershipError);
@@ -173,6 +189,9 @@ export async function Dashboard({
       candidates.find((i) => i.owner_user_id === user.id) ||
       candidates[0] ||
       null) as ManagedInstitution | null;
+    institutionPermissions = new Set(
+      memberships?.find((membership) => membership.institution_id === institution?.id)?.permissions || [],
+    );
     if (
       institution &&
       section !== "billing" &&
@@ -182,6 +201,18 @@ export async function Dashboard({
       redirect(`/institution/dashboard/billing?institution=${institution.id}`);
     }
   }
+  const institutionOwner = profile.role === "super_admin" || institution?.owner_user_id === user.id;
+  if (role === "institution" && institution && !institutionOwner) {
+    if (!canAccessInstitutionSection(section, institutionOwner, institutionPermissions)) {
+      redirect(`${base}?institution=${institution.id}`);
+    }
+  }
+  const visibleMenu = role === "institution" && !institutionOwner
+    ? menu.filter(([path]) => {
+        const sectionPath = String(path);
+        return canManageInstitutionSection(sectionPath, institutionPermissions);
+      })
+    : menu;
   const page = Math.max(1, Math.min(10000, Number(scalar(p, "page")) || 1));
   const start = (page - 1) * 20;
   let content: React.ReactNode;
@@ -396,12 +427,14 @@ export async function Dashboard({
         {role !== "admin" && (
           <section className="workspace-shortcuts" aria-label="Quick actions">
             {(role === "student" ? [
+              { title: "My counselling sessions", text: "Review bookings, reschedule, and join calls.", href: `${base}/counselling`, icon: CalendarDays },
               { title: "Compare your shortlist", text: "See your options side by side.", href: "/compare", icon: GitCompareArrows },
               { title: "Build your profile", text: "Keep your details up to date.", href: `${base}/profile`, icon: UserRound },
               { title: "Stay in the loop", text: "Read your account updates.", href: `${base}/notifications`, icon: Bell },
             ] : [
               { title: "University profile", text: "Help students get to know you.", href: `${base}/profile?institution=${instId}`, icon: Building2 },
               { title: "Courses & fees", text: "Keep your programmes and fees current.", href: `${base}/courses?institution=${instId}`, icon: BookOpen },
+              { title: "Counselling team", text: "Invite counsellors and manage their profiles.", href: `${base}/counsellors?institution=${instId}`, icon: Users },
               { title: "Campus gallery", text: "Bring your campus story to life.", href: `${base}/gallery?institution=${instId}`, icon: Image },
             ]).map(({ title, text, href, icon: Icon }) => (
               <Link href={href} key={title}><Icon size={21} /><strong>{title}</strong><span>{text}</span><ArrowUpRight className="shortcut-arrow" size={17} /></Link>
@@ -660,35 +693,66 @@ export async function Dashboard({
       </>
     );
   } else if (section === "counselling" && role === "student") {
-    const { data: bookings, error } = await supabase
-      .from("counselling_bookings")
-      .select("*")
+    const { data: appointments, error } = await supabase
+      .from("counselling_appointments")
+      .select("id,institution_id,counsellor_id,starts_at,ends_at,status,student_notes,counsellors(full_name,photo_url,department,specialization)")
       .eq("student_id", user.id)
-      .order("created_at", { ascending: false });
+      .order("starts_at", { ascending: false });
     check(error);
-    const institutionIds = [...new Set((bookings || []).map((booking) => booking.institution_id))];
-    const { data: institutions, error: institutionsError } = institutionIds.length
-      ? await supabase.from("institutions").select("id,name,slug").in("id", institutionIds)
-      : { data: [], error: null };
+    const institutionIds = [...new Set((appointments || []).map((item) => item.institution_id))];
+    const appointmentIds = (appointments || []).map((item) => item.id);
+    const [{ data: institutions, error: institutionsError }, { data: feedback, error: feedbackError }] = await Promise.all([
+      institutionIds.length ? supabase.from("institutions").select("id,name,slug,cover_image_path").in("id", institutionIds) : Promise.resolve({ data: [], error: null }),
+      appointmentIds.length ? supabase.from("counselling_feedback").select("appointment_id").in("appointment_id", appointmentIds) : Promise.resolve({ data: [], error: null }),
+    ]);
     check(institutionsError);
+    check(feedbackError);
     const institutionById = new Map((institutions || []).map((item) => [item.id, item]));
-    content = bookings?.length ? (
-      <div className="booking-list">
-        {bookings.map((booking) => {
-          const institution = institutionById.get(booking.institution_id);
-          return (
-            <article className="record booking-card" key={booking.id}>
-              <div className="record-top"><h3>{institution?.name || "Online counselling appointment"}</h3><Status value={booking.status} /></div>
-              <p><LocalTime value={booking.starts_at} /> to <LocalTime value={booking.ends_at} /></p>
-              {booking.student_enquiry && <p>{booking.student_enquiry}</p>}
-              {booking.status === "pending" && <p>Your requested appointment time is waiting for the university to confirm.</p>}
-              {booking.status === "confirmed" && <p className="booking-confirmed-note">Your online counselling appointment is confirmed for the time shown above.</p>}
-              {institution && <Link className="text-link" href={`/universities/${institution.slug}`}>View university</Link>}
-            </article>
-          );
-        })}
+    const feedbackIds = new Set((feedback || []).map((item) => item.appointment_id));
+    const now = Date.now();
+    const upcoming = (appointments || []).filter((item) => item.status === "confirmed" && new Date(item.ends_at).getTime() + 15 * 60_000 > now).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    const elapsed = (appointments || []).filter(item => item.status === "confirmed" && new Date(item.ends_at).getTime() + 15 * 60_000 <= now);
+    const completed = (appointments || []).filter((item) => item.status === "completed");
+    const cancelled = (appointments || []).filter((item) => item.status === "cancelled" || item.status === "no_show");
+    const card = (appointment: NonNullable<typeof appointments>[number]) => {
+      const university = institutionById.get(appointment.institution_id);
+      const counsellor = Array.isArray(appointment.counsellors) ? appointment.counsellors[0] : appointment.counsellors;
+      const canJoin = appointment.status === "confirmed" && now >= new Date(appointment.starts_at).getTime() - 15 * 60_000 && now <= new Date(appointment.ends_at).getTime() + 15 * 60_000;
+      return (
+        <article className="record booking-card" id={`appointment-${appointment.id}`} key={appointment.id}>
+          <div className="record-top"><h3>{university?.name || "Video counselling"}</h3><Status value={appointment.status} /></div>
+          <p><LocalTime value={appointment.starts_at} /> · 60 minutes</p>
+          {!counsellor && <p>Hosted by the university team</p>}
+          {counsellor && <p>Counsellor: {counsellor.full_name}{counsellor.department ? ` · ${counsellor.department}` : ""}</p>}
+          {appointment.student_notes && <p>Your notes: {appointment.student_notes}</p>}
+          {university?.slug && <Link className="text-link" href={`/universities/${university.slug}`}>View university profile</Link>}
+          {appointment.status === "confirmed" && new Date(appointment.ends_at).getTime() + 15 * 60_000 > now && <p><Link className="button" href={`/counselling/join/${appointment.id}`}>{canJoin ? "Join video call" : "Open session and test devices"}</Link></p>}
+          {appointment.status === "confirmed" && new Date(appointment.starts_at).getTime() > now && (
+            <div className="inline-actions">
+              {university?.slug && <Link className="button secondary" href={`/universities/${university.slug}/availability?kind=counselling&reschedule=${appointment.id}`}>Reschedule</Link>}
+              <ActionForm action={manageVideoCounsellingAction} submit="Cancel appointment">
+                <Hidden values={{ appointment_id: appointment.id, operation: "cancel" }} />
+              </ActionForm>
+            </div>
+          )}
+          {appointment.status === "completed" && !feedbackIds.has(appointment.id) && (
+            <ActionForm action={submitCounsellingFeedbackAction} submit="Send feedback">
+              <Hidden values={{ appointment_id: appointment.id }} />
+              <Select label="Session rating" name="rating" options={["5","4","3","2","1"]} />
+              <Textarea label="Comments (optional)" name="comments" />
+            </ActionForm>
+          )}
+        </article>
+      );
+    };
+    content = (appointments || []).length ? (
+      <div>
+        <h2>Upcoming</h2>{upcoming.length ? upcoming.map(card) : <p>No upcoming sessions.</p>}
+        {elapsed.length > 0 && <><h2>Past sessions</h2>{elapsed.map(card)}</>}
+        <h2>Completed</h2>{completed.length ? completed.map(card) : <p>No completed sessions yet.</p>}
+        <h2>Cancelled and missed</h2>{cancelled.length ? cancelled.map(card) : <p>No cancelled or missed sessions.</p>}
       </div>
-    ) : <Empty title="No counselling sessions yet">Request a 60-minute session from a university’s availability page.</Empty>;
+    ) : <Empty title="No counselling sessions yet">Choose a university and book a 60-minute video session. Your university session and joining link will appear here.</Empty>;
   } else if (section === "counselling-requests" && role === "institution") {
     const { data: bookings, error } = await supabase
       .from("counselling_bookings")
@@ -711,6 +775,32 @@ export async function Dashboard({
       : { data: [], error: null };
     check(studentsError);
     const studentById = new Map((students || []).map((student) => [student.id, student]));
+    const { data: videoBookings, error: videoError } = await supabase.from("counselling_appointments")
+      .select("id,starts_at,ends_at,status,student_notes,counsellor_id,counsellors(full_name)")
+      .eq("institution_id", instId).order("starts_at", { ascending: false });
+    check(videoError);
+    const { data: roster, error: rosterError } = await supabase.from("counsellors")
+      .select("id,full_name").eq("institution_id", instId).eq("status", "active");
+    check(rosterError);
+    const videoContent = <div className="booking-list">{videoBookings?.map((appointment) => {
+      const host = Array.isArray(appointment.counsellors) ? appointment.counsellors[0] : appointment.counsellors;
+      return <article className="record booking-card" key={appointment.id} id={`appointment-${appointment.id}`}>
+        <div className="record-top"><h3>{host?.full_name || "University team"}</h3><Status value={appointment.status} /></div>
+        <p><LocalTime value={appointment.starts_at} /> to <LocalTime value={appointment.ends_at} /></p>
+        {appointment.student_notes && <p>{appointment.student_notes}</p>}
+        {appointment.status === "confirmed" && <>
+          {!appointment.counsellor_id && <Link className="button" href={`/counselling/join/${appointment.id}`}>Join video session</Link>}
+          {new Date(appointment.starts_at).getTime() > Date.now() && <ActionForm action={reassignVideoCounsellingAction} submit="Save assignment">
+            <Hidden values={{ appointment_id: appointment.id }} />
+            <label className="field"><span>Counsellor (optional)</span><select name="counsellor_id" defaultValue={appointment.counsellor_id || "university"}>
+              <option value="university">University team (no counsellor assigned)</option>
+              {appointment.counsellor_id && !roster?.some((person) => person.id === appointment.counsellor_id) && <option value={appointment.counsellor_id} disabled>{host?.full_name || "Assigned counsellor"} (inactive)</option>}
+              {roster?.map((person) => <option key={person.id} value={person.id}>{person.full_name}</option>)}
+            </select></label>
+          </ActionForm>}
+        </>}
+      </article>;
+    })}</div>;
     content = bookings?.length ? (
       <div className="booking-list">
         {bookings.map((booking) => {
@@ -742,6 +832,7 @@ export async function Dashboard({
         })}
       </div>
     ) : <Empty title="No counselling requests">Student requests for your published online counselling times will appear here.</Empty>;
+    content = <>{videoContent}{bookings?.length ? content : !videoBookings?.length ? content : null}</>;
   } else if (section === "visits" && role === "student") {
     const { data: bookings, error } = await supabase
       .from("campus_visit_bookings")
@@ -830,19 +921,74 @@ export async function Dashboard({
       </div>
     ) : <Empty title="No campus visit requests">Student visit requests will appear here for your team to confirm.</Empty>;
   } else if (section === "schedule") {
-    const [{ data: counselling, error: counsellingError }, { data: visits, error: visitError }] = await Promise.all([
-      supabase.from("counselling_slots").select("*").eq("institution_id", instId).gt("ends_at", new Date().toISOString()).order("starts_at").limit(100),
+    const [{ data: counsellors, error: counsellorError }, { data: visits, error: visitError }, { data: university, error: universityError }, { data: templateHours, error: templateError }] = await Promise.all([
+      supabase.from("counsellors").select("id,status").eq("institution_id", instId),
       supabase.from("campus_visit_slots").select("*").eq("institution_id", instId).gt("ends_at", new Date().toISOString()).order("starts_at").limit(100),
+      supabase.from("institutions").select("counselling_timezone,counselling_min_notice_minutes,counselling_max_advance_days").eq("id", instId).maybeSingle(),
+      supabase.from("institution_counselling_weekly_hours").select("weekday,starts_at,ends_at").eq("institution_id", instId).order("weekday"),
     ]);
-    check(counsellingError);
+    check(counsellorError);
     check(visitError);
+    check(universityError);
+    const { data: exceptions, error: exceptionsError } = await supabase.from("institution_counselling_blocks")
+      .select("id,starts_at,ends_at,reason").eq("institution_id", instId)
+      .gt("ends_at", new Date().toISOString()).order("starts_at");
+    if (isMissingSchedulingTable(templateError) || isMissingSchedulingTable(exceptionsError)) {
+      console.error("Scheduling setup required: apply Supabase migrations 039 and 040, then 041. Missing tables:", templateError?.code, exceptionsError?.code);
+      content = <section className="form-card wide" role="status">
+        <h2>Availability setup is not complete</h2>
+        <p>The scheduling update has not been installed on the database yet. Please contact the site administrator to finish setup before publishing availability.</p>
+        <p>Your existing appointments have not been changed.</p>
+        <Link className="button secondary" href={`${base}/counselling-requests?institution=${instId}`}>View existing appointments</Link>
+      </section>;
+    } else {
+    check(exceptionsError);
+    check(templateError);
+    const { data: publiclyBookable, error: visibilityError } = await supabase.rpc("is_public", { i: instId });
+    check(visibilityError);
+    const scheduleToday = new Intl.DateTimeFormat("en-CA", { timeZone: university?.counselling_timezone || "Asia/Kolkata" }).format(new Date());
+    const availabilityPreview = await Promise.all(Array.from({ length: 7 }, async (_, index) => {
+      const day = new Date(`${scheduleToday}T12:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + index);
+      const date = day.toISOString().slice(0, 10);
+      const { data, error } = await supabase.rpc("counselling_available_times", { institution: instId, requested_date: date });
+      return { date, count: error ? null : (data || []).length };
+    }));
+    const activeCounsellors = (counsellors || []).filter((counsellor) => counsellor.status === "active");
+
+    const currentHours = templateHours?.length
+      ? { starts_at: String(templateHours[0].starts_at).slice(0, 5), ends_at: String(templateHours[0].ends_at).slice(0, 5) }
+      : null;
+    const availableWeekdays = (templateHours || []).map((row) => row.weekday);
+    const blockedByWindow = new Map<string, { starts_at: string; ends_at: string; reason: string; exceptionIds: string[] }>();
+    for (const exception of exceptions || []) {
+      const key = `${exception.starts_at}|${exception.ends_at}|${exception.reason}`;
+      const group: { starts_at: string; ends_at: string; reason: string; exceptionIds: string[] } = blockedByWindow.get(key) || {
+        starts_at: exception.starts_at,
+        ends_at: exception.ends_at,
+        reason: exception.reason,
+        exceptionIds: [],
+      };
+      group.exceptionIds.push(exception.id);
+      blockedByWindow.set(key, group);
+    }
     content = (
       <ScheduleForm
+        key={`${currentHours?.starts_at || ""}-${currentHours?.ends_at || ""}-${availableWeekdays.join(",")}`}
         institutionId={instId}
-        counsellingSlots={counselling || []}
+        publiclyBookable={!!publiclyBookable}
+        availabilityPreview={availabilityPreview}
+        minNoticeMinutes={university?.counselling_min_notice_minutes ?? 15}
+        maxAdvanceDays={university?.counselling_max_advance_days ?? 180}
+        counsellingTimezone={university?.counselling_timezone || "Asia/Kolkata"}
+        activeCounsellorCount={activeCounsellors.length}
+        currentHours={currentHours}
+        availableWeekdays={availableWeekdays}
+        blockedTimes={[...blockedByWindow.values()]}
         visitSlots={visits || []}
       />
     );
+    }
   } else if (section === "notifications") {
     const { data, count, error } = await supabase
       .from("notifications")
@@ -853,6 +999,7 @@ export async function Dashboard({
     check(error);
     content = (
       <>
+        {data?.some((n) => !n.read_at) && <form action={markAllNotificationsReadAction} className="inline-actions"><button className="button secondary" type="submit">Mark all as read</button></form>}
         {data?.length ? (
           data.map((n) => (
             <article className="record" key={n.id}>
@@ -876,6 +1023,112 @@ export async function Dashboard({
           </Empty>
         )}
         {pager(count || 0)}
+      </>
+    );
+  } else if (section === "counsellors" && role === "institution") {
+    const isInstitutionOwner = profile.role === "super_admin" || institution?.owner_user_id === user.id;
+    const canManage = isInstitutionOwner || institutionPermissions.has("staff");
+    if (!canManage) redirect(`${base}?institution=${instId}`);
+    const canManageBookings = isInstitutionOwner || institutionPermissions.has("bookings");
+    const { data: counsellors, error } = await supabase.from("counsellors")
+      .select("id,user_id,full_name,email,photo_url,phone,designation,department,specialization,status,counsellor_working_hours(weekday,starts_at,ends_at,break_starts_at,break_ends_at,timezone)")
+      .eq("institution_id", instId).order("full_name");
+    check(error);
+    const { data: appointments, error: appointmentError } = await supabase.from("counselling_appointments")
+      .select("id,counsellor_id,student_id,starts_at,ends_at,status")
+      .eq("institution_id", instId).order("starts_at").limit(300);
+    check(appointmentError);
+    const [{ data: policy, error: policyError }, { data: holidays, error: holidayError }] = await Promise.all([
+      supabase.from("institutions").select("counselling_timezone,counselling_min_notice_minutes,counselling_max_advance_days").eq("id", instId).maybeSingle(),
+      supabase.from("counselling_holidays").select("id,holiday_date,reason").eq("institution_id", instId).order("holiday_date").limit(100),
+    ]);
+    check(policyError);
+    check(holidayError);
+    const studentIds = [...new Set((appointments || []).map((appointment) => appointment.student_id))];
+    const { data: students } = studentIds.length ? await supabase.from("profiles").select("id,full_name").in("id", studentIds) : { data: [] };
+    const studentName = new Map((students || []).map((student) => [student.id, student.full_name]));
+    content = (
+      <>
+        <div className="form-card wide">
+          <h2>University booking rules</h2>
+          <ActionForm action={saveUniversityCounsellingPolicyAction} submit="Save booking rules">
+            <Hidden values={{ institution_id: instId }} />
+            <div className="form-grid">
+              <Field label="Timezone (IANA name)" name="timezone" defaultValue={policy?.counselling_timezone || "Asia/Kolkata"} required />
+              <Field label="Minimum booking notice (minutes)" name="min_notice_minutes" type="number" min={0} max={10080} defaultValue={policy?.counselling_min_notice_minutes ?? 15} required />
+              <Field label="Maximum advance booking (days)" name="max_advance_days" type="number" min={1} max={730} defaultValue={policy?.counselling_max_advance_days ?? 180} required />
+            </div>
+          </ActionForm>
+        </div>
+        <div className="form-card wide">
+          <h2>University holidays</h2>
+          <p>Bookings are unavailable for the whole university on these dates.</p>
+          <ActionForm action={saveCounsellingHolidayAction} submit="Add or update holiday">
+            <Hidden values={{ institution_id: instId }} />
+            <div className="form-grid"><Field label="Holiday date" name="holiday_date" type="date" required /><Field label="Reason" name="reason" /></div>
+          </ActionForm>
+          {holidays?.map((holiday) => <p key={holiday.id}>{holiday.holiday_date} · {holiday.reason}</p>)}
+        </div>
+        <div className="form-card wide">
+          <h2>Invite a counsellor</h2>
+          <p>They receive a secure Supabase invitation to set their own password. Existing accounts are not duplicated.</p>
+          <ActionForm action={inviteCounsellorAction} submit="Invite counsellor">
+            <Hidden values={{ institution_id: instId }} />
+            <div className="form-grid">
+              <Field label="Full name" name="full_name" required />
+              <Field label="Email address" name="email" type="email" required />
+              <Field label="Phone" name="phone" />
+              <Field label="Designation" name="designation" />
+              <Field label="Department" name="department" />
+              <Field label="Specialization" name="specialization" />
+              <Field label="Profile photo URL" name="photo_url" type="url" />
+            </div>
+          </ActionForm>
+        </div>
+        <h2>Counsellor roster</h2>
+        {counsellors?.length ? counsellors.map((counsellor) => {
+          const assigned = (appointments || []).filter((appointment) => appointment.counsellor_id === counsellor.id);
+          return (
+            <article className="record" key={counsellor.id}>
+              <div className="record-top">
+                <div>{counsellor.photo_url && <img src={counsellor.photo_url} alt="" width="56" height="56" style={{ objectFit: "cover", borderRadius: "50%" }} />}<h3>{counsellor.full_name}</h3><p>{counsellor.designation} · {counsellor.department}</p><p>{counsellor.email} · {counsellor.phone}</p><p>{counsellor.specialization}</p></div>
+                <Status value={counsellor.status} />
+              </div>
+              <p>Availability: {counsellor.counsellor_working_hours?.length ? counsellor.counsellor_working_hours.map((hour) => `${["Sun","Mon","Tue","Wed","Thu","Fri","Sat"][hour.weekday]} ${String(hour.starts_at).slice(0,5)}–${String(hour.ends_at).slice(0,5)}${hour.break_starts_at ? ` (break ${String(hour.break_starts_at).slice(0,5)}–${String(hour.break_ends_at).slice(0,5)})` : ""}`).join(" · ") : "No weekly hours set"}</p>
+              <p>{assigned.length} appointment{assigned.length === 1 ? "" : "s"} assigned</p>
+              <details><summary>Block unavailable time</summary>
+                <ActionForm action={saveCounsellorExceptionAction} submit="Save blocked time">
+                  <Hidden values={{ counsellor_id: counsellor.id, timezone: counsellor.counsellor_working_hours?.[0]?.timezone || policy?.counselling_timezone || "Asia/Kolkata" }} />
+                  <div className="form-grid"><Field label="Starts at (university local time)" name="starts_at" type="datetime-local" required /><Field label="Ends at (university local time)" name="ends_at" type="datetime-local" required /><Field label="Reason" name="reason" /></div>
+                </ActionForm>
+              </details>
+              <details><summary>Edit profile and status</summary>
+                <ActionForm action={updateCounsellorAction} submit="Save counsellor profile">
+                  <Hidden values={{ institution_id: instId, counsellor_id: counsellor.id }} />
+                  <div className="form-grid">
+                    <Field label="Full name" name="full_name" defaultValue={counsellor.full_name} required />
+                    <Field label="Phone" name="phone" defaultValue={counsellor.phone} />
+                    <Field label="Designation" name="designation" defaultValue={counsellor.designation} />
+                    <Field label="Department" name="department" defaultValue={counsellor.department} />
+                    <Field label="Specialization" name="specialization" defaultValue={counsellor.specialization} />
+                    <Field label="Photo URL" name="photo_url" type="url" defaultValue={counsellor.photo_url || ""} />
+                    <Select label="Account status" name="status" options={["active", "inactive"]} defaultValue={counsellor.status} />
+                  </div>
+                </ActionForm>
+              </details>
+              {assigned.length > 0 && <details><summary>Appointments</summary>{assigned.map((appointment) => (
+                <div key={appointment.id} id={`appointment-${appointment.id}`}><p>{new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: policy?.counselling_timezone || "Asia/Kolkata" }).format(new Date(appointment.starts_at))} · {studentName.get(appointment.student_id) || "Student"} · {appointment.status}</p>
+                  {canManageBookings && counsellors?.some((other) => other.status === "active" && other.id !== counsellor.id) && appointment.status === "confirmed" && new Date(appointment.starts_at).getTime() > Date.now() && (
+                    <ActionForm action={reassignVideoCounsellingAction} submit="Reassign appointment">
+                      <Hidden values={{ appointment_id: appointment.id }} />
+                      <Select label="Assign to active counsellor" name="counsellor_id" options={(counsellors || []).filter((other) => other.status === "active" && other.id !== counsellor.id).map((other) => `${other.id}::${other.full_name}`)} />
+                    </ActionForm>
+                  )}
+                </div>
+              ))}</details>}
+            </article>
+          );
+        }) : <Empty title="No counsellors yet">Invite your first university counsellor. Their account and dashboard are created through the secure invitation flow.</Empty>}
       </>
     );
   } else if (section === "staff") {
@@ -1314,6 +1567,35 @@ export async function Dashboard({
         {pager(count || 0)}
       </>
     );
+  } else if (section === "counselling-reports" && role === "admin") {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const fromDate = scalar(p, "from") || monthStart;
+    const toDate = scalar(p, "to") || today;
+    const dateFormat = /^\d{4}-\d{2}-\d{2}$/;
+    const { data, error } = dateFormat.test(fromDate) && dateFormat.test(toDate)
+      ? await supabase.rpc("admin_video_counselling_report", { from_date: fromDate, to_date: toDate })
+      : { data: null, error: { message: "Choose valid report dates." } };
+    check(error);
+    const reportRows = (data || []) as Array<{ institution_id: string; institution_name: string; counsellor_id: string; counsellor_name: string; total: number; today: number; upcoming: number; completed: number; cancelled: number; no_show: number }>;
+    const totals = reportRows.reduce((sum, row) => ({
+      total: sum.total + Number(row.total), today: sum.today + Number(row.today), upcoming: sum.upcoming + Number(row.upcoming),
+      completed: sum.completed + Number(row.completed), cancelled: sum.cancelled + Number(row.cancelled), no_show: sum.no_show + Number(row.no_show),
+    }), { total: 0, today: 0, upcoming: 0, completed: 0, cancelled: 0, no_show: 0 });
+    content = (
+      <>
+        <form method="get" className="form-grid">
+          <label className="field"><span>From</span><input type="date" name="from" defaultValue={fromDate} required /></label>
+          <label className="field"><span>To</span><input type="date" name="to" defaultValue={toDate} required /></label>
+          <button className="button" type="submit">Filter report</button>
+        </form>
+        <div className="metrics">
+          {[["Total bookings", totals.total], ["Today", totals.today], ["Upcoming", totals.upcoming], ["Completed", totals.completed], ["Cancelled", totals.cancelled], ["No-show", totals.no_show]].map(([label, value]) => <div className="metric" key={String(label)}><strong>{value}</strong><span>{label}</span></div>)}
+        </div>
+        <h2>University and counsellor results</h2>
+        {reportRows.length ? <div className="table-wrap"><table><thead><tr><th>University</th><th>Counsellor</th><th>Total</th><th>Upcoming</th><th>Completed</th><th>Cancelled</th><th>No-show</th></tr></thead><tbody>{reportRows.map((row) => <tr key={`${row.institution_id}-${row.counsellor_id}`}><td>{row.institution_name}</td><td>{row.counsellor_name}</td><td>{row.total}</td><td>{row.upcoming}</td><td>{row.completed}</td><td>{row.cancelled}</td><td>{row.no_show}</td></tr>)}</tbody></table></div> : <Empty title="No counselling bookings in this period">Choose another date range or wait for appointments to be booked.</Empty>}
+      </>
+    );
   } else if (section === "settings" && role === "admin") {
     const { data, error } = await supabase
       .from("platform_settings")
@@ -1417,49 +1699,29 @@ export async function Dashboard({
             </div>
           </aside>
         )}
-      <aside className="dashboard-nav">
-        {role !== "admin" && (
-          <div className="workspace-identity">
-            <span>{role === "student" ? <UserRound size={22} /> : <Building2 size={22} />}</span>
-            <div><strong>{role === "student" ? "Student space" : "University space"}</strong><small>Your next chapter, organised.</small></div>
-          </div>
-        )}
-        {role === "admin" && (
+      {role === "admin" && (
+        <aside className="dashboard-nav">
           <div className="admin-nav-brand">
             <ShieldCheck size={27} />
             <div>
               GUE <span>CONTROL ROOM</span>
             </div>
           </div>
-        )}
-        <p className="eyebrow">
-          {role === "admin"
-            ? "PLATFORM ADMIN"
-            : role === "institution"
-              ? "INSTITUTION WORKSPACE"
-              : "YOUR NEXT CHAPTER"}
-        </p>
-        {menu.map(([path, label, Icon]) => {
-          const I = Icon as typeof LayoutDashboard;
-          return (
-            <Link
-              className={section === path ? "active" : ""}
-              href={String(path).startsWith("/") ? String(path) : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`}
-              key={String(path)}
-              aria-current={section === path ? "page" : undefined}
-            >
-              <I size={16} />
-              {String(label)}
-            </Link>
-          );
-        })}
-        {role === "student" && (
-          <Link href="/compare">
-            <GitCompareArrows size={16} />
-            Compare universities
-          </Link>
-        )}
-        {role === "admin" && (
+          <p className="eyebrow">PLATFORM ADMIN</p>
+          {menu.map(([path, label, Icon]) => {
+            const I = Icon as typeof LayoutDashboard;
+            return (
+              <Link
+                className={section === path ? "active" : ""}
+                href={String(path).startsWith("/") ? String(path) : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`}
+                key={String(path)}
+                aria-current={section === path ? "page" : undefined}
+              >
+                <I size={16} />
+                {String(label)}
+              </Link>
+            );
+          })}
           <div className="admin-nav-account">
             <span className="admin-avatar">
               {profile.full_name?.slice(0, 1)?.toUpperCase() || "A"}
@@ -1474,8 +1736,37 @@ export async function Dashboard({
               </button>
             </form>
           </div>
-        )}
-      </aside>
+        </aside>
+      )}
+      {role !== "admin" && (
+        <aside className="dashboard-nav portal-side-menu" aria-label="Dashboard menu">
+          <div className="workspace-identity">
+            <span>{role === "student" ? <UserRound size={19} /> : <Building2 size={19} />}</span>
+            <div>
+              <strong>{role === "student" ? "Student workspace" : "University workspace"}</strong>
+              <small>{profile.full_name || (role === "student" ? "Student account" : "University account")}</small>
+            </div>
+          </div>
+          <p className="eyebrow">MENU</p>
+          {visibleMenu.map(([path, label, Icon]) => {
+            const I = Icon as typeof LayoutDashboard;
+            const href = String(path).startsWith("/")
+              ? String(path)
+              : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`;
+            return (
+              <Link
+                className={section === path ? "active" : ""}
+                href={href}
+                key={String(path)}
+                aria-current={section === path ? "page" : undefined}
+              >
+                <I size={16} />
+                {String(label)}
+              </Link>
+            );
+          })}
+        </aside>
+      )}
       <div className="dashboard-main">
         {role === "admin" && (
           <div className="admin-topline">

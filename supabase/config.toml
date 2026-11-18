@@ -1,0 +1,4 @@
+project_id = "guxpo"
+
+[functions.counselling-reminders]
+verify_jwt = false

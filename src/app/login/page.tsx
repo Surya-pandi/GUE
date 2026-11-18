@@ -29,7 +29,9 @@ export default async function Login({
     redirect(
       accountDestination(
         current.profile.role,
-        institution ? "institution" : current.user.user_metadata?.account_type,
+        current.user.user_metadata?.account_type === "counsellor"
+          ? "counsellor"
+          : institution ? "institution" : current.user.user_metadata?.account_type,
         next,
       ),
     );

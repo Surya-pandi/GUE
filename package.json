@@ -13,14 +13,16 @@
     "@supabase/ssr": "^0.8.0",
     "@supabase/supabase-js": "^2.95.0",
     "@tailwindcss/postcss": "^4.2.0",
+    "livekit-client": "^2.24.1",
+    "livekit-server-sdk": "^2.19.3",
     "lucide-react": "^0.577.0",
-    "next": "16.4.2",
+    "next": "16.4.6",
     "nodemailer": "^10.4.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "server-only": "^0.0.1",
     "tailwindcss": "^4.2.0",
-    "zod": "^4.3.0"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.8",

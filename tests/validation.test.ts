@@ -6,6 +6,7 @@ import {
   tourHosts,
   csvCell,
 } from "../src/lib/validation";
+import { isSameRequestOrigin } from "../src/lib/request-origin";
 test("redirects reject external, protocol-relative and backslash URLs", () => {
   for (const input of [
     "https://evil.test",
@@ -37,4 +38,20 @@ test("tour links accept Maps short links but reject lookalike domains and unsafe
     "https://maps.app.goo.gl@evil.test/example",
   ])
     assert.equal(safeExternal(url, tourHosts), null);
+});
+
+test("upload origin validation follows the requested host and rejects cross-origin requests", () => {
+  assert.equal(
+    isSameRequestOrigin("http://127.0.0.1:3000", "http://127.0.0.1:3000/api/uploads"),
+    true,
+  );
+  assert.equal(
+    isSameRequestOrigin("https://evil.test", "https://portal.test/api/uploads"),
+    false,
+  );
+  assert.equal(
+    isSameRequestOrigin("https://portal.test/path", "https://portal.test/api/uploads"),
+    false,
+  );
+  assert.equal(isSameRequestOrigin(null, "https://portal.test/api/uploads"), false);
 });

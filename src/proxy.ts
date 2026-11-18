@@ -12,8 +12,8 @@ export async function proxy(request: NextRequest) {
   // Installation assets must work without a session or an Auth round trip.
   if (["/manifest.webmanifest", "/sw.js", "/offline.html"].includes(pathname))
     return response;
-  // The email worker authenticates its scheduler using CRON_SECRET in its handler.
-  if (pathname === "/api/cron/email") return response;
+  // These handlers authenticate server callers with their own secret/signature.
+  if (["/api/cron/email", "/api/webhooks/livekit"].includes(pathname)) return response;
   const publicPage = [
     "/",
     "/about",

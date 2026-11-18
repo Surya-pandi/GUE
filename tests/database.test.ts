@@ -40,6 +40,9 @@ test("migrations enforce privacy, role protection, booking workflows, and report
     "022_automatic_counselling.sql",
     "023_weekly_counselling_availability.sql",
     "024_anytime_campus_visit_requests.sql",
+    "025_institution_subscription.sql",
+    "037_video_counselling.sql",
+    "038_favourite_notifications.sql",
   ]) {
     if (file === "009_university_terminology.sql") {
       await db.exec(`
@@ -53,6 +56,17 @@ test("migrations enforce privacy, role protection, booking workflows, and report
           select id,'migration/media/retained.png','Retained campus photograph'
           from public.institutions where slug='private-fixture';
       `);
+    }
+    if (file === "038_favourite_notifications.sql") {
+      await db.exec(`create function public.queue_transactional_email(recipients text[], mail_subject text, mail_body text)
+        returns void language plpgsql security definer set search_path=''
+        as $$ begin
+          insert into public.email_outbox(notification_id,recipient,subject,body)
+          select distinct null::uuid,lower(trim(address)),mail_subject,mail_body
+          from unnest(coalesce(recipients,'{}'::text[])) as items(address)
+          where trim(address) ~ '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'
+          on conflict do nothing;
+        end $$;`);
     }
     await db.exec(await readFile(`supabase/migrations/${file}`, "utf8"));
   }
@@ -273,6 +287,187 @@ test("migrations enforce privacy, role protection, booking workflows, and report
     },
   ]);
   const institution = application[0].result as string;
+  await db.exec("reset role");
+  await db.query(
+    "update public.institutions set subscription_expires_at=now()+interval '100 days' where id=$1",
+    [institution],
+  );
+  await asUser(owner);
+  await t.test("owner management requires an active university subscription", async () => {
+    await db.exec("reset role");
+    await db.query(
+      "update public.institutions set subscription_expires_at=now()-interval '1 second' where id=$1",
+      [institution],
+    );
+    await asUser(owner);
+    const { rows: expiredOwnerAccess } = await db.query<{ allowed: boolean }>(
+      "select public.can_manage($1,'bookings') as allowed", [institution],
+    );
+    assert.equal(expiredOwnerAccess[0].allowed, false);
+    await asUser(admin);
+    const { rows: adminAccess } = await db.query<{ allowed: boolean }>(
+      "select public.can_manage($1,'bookings') as allowed", [institution],
+    );
+    assert.equal(adminAccess[0].allowed, true);
+    await db.exec("reset role");
+    await db.query(
+      "update public.institutions set subscription_expires_at=now()+interval '100 days' where id=$1",
+      [institution],
+    );
+    await asUser(owner);
+  });
+  await t.test("favourite email is private, deduplicated, and repeats after re-saving", async () => {
+    await db.exec("reset role");
+    await db.exec("begin");
+    try {
+      await db.query("update public.institutions set verification_status='approved',published_at=now() where id=$1", [institution]);
+      await asUser(student);
+      await rpc("manage_record", ["save", { institution_id: institution, remove: false }]);
+      await db.exec("reset role");
+      const countForUniversity = async () => (await db.query<{ count: number }>(
+        "select count(*)::int as count from public.email_outbox where recipient='university@test.invalid' and subject='A Student Added Your University to Favourites!'",
+      )).rows[0].count;
+      assert.equal(await countForUniversity(), 1, "the successful first insert queues one university email");
+      const { rows: email } = await db.query<{ body: string }>(
+        "select body from public.email_outbox where recipient='university@test.invalid' and subject='A Student Added Your University to Favourites!'",
+      );
+      assert.match(email[0].body, /Student Name: Test Student/);
+      assert.match(email[0].body, /Student Email: student@test\.invalid/);
+      const { rows: publicNotifications } = await db.query<{ count: number }>(
+        "select count(*)::int as count from public.notifications where message like '%student@test.invalid%'",
+      );
+      assert.equal(publicNotifications[0].count, 0, "student contact details do not appear in dashboard notifications");
+
+      await asUser(student);
+      await rpc("manage_record", ["save", { institution_id: institution, remove: false }]);
+      await db.exec("reset role");
+      assert.equal(await countForUniversity(), 1, "repeated save clicks do not create duplicate mail");
+      await asUser(student);
+      await rpc("manage_record", ["save", { institution_id: institution, remove: true }]);
+      await rpc("manage_record", ["save", { institution_id: institution, remove: false }]);
+      await db.exec("reset role");
+      assert.equal(await countForUniversity(), 2, "removing and saving again intentionally sends a fresh email");
+    } finally {
+      await db.exec("rollback");
+      await asUser(owner);
+    }
+  });
+  await t.test("video counselling assigns one available counsellor and blocks double booking", async () => {
+    await db.exec("reset role");
+    await db.exec("begin");
+    try {
+    const counsellorUser = "00000000-0000-4000-8000-000000000005";
+    const dateValue = new Date(Date.now() + 45 * 86400000);
+    while (dateValue.getUTCDay() !== 1) dateValue.setUTCDate(dateValue.getUTCDate() + 1);
+    const requestedDate = dateValue.toISOString().slice(0, 10);
+    const weekday = dateValue.getUTCDay();
+    const requestedStart = new Date(requestedDate + "T10:00:00+05:30").toISOString();
+    await db.query("update public.institutions set verification_status='approved',published_at=now() where id=$1", [institution]);
+    await db.query("insert into auth.users(id,email,raw_user_meta_data) values($1,'counsellor@test.invalid',$2::jsonb)", [counsellorUser, JSON.stringify({ full_name: "Counsellor" })]);
+    await db.query("update public.profiles set role='institution_staff' where id=$1", [counsellorUser]);
+    await db.query("insert into public.institution_staff(institution_id,user_id,designation,permissions,status) values($1,$2,'Counsellor',array['bookings'],'active')", [institution, counsellorUser]);
+    const { rows: counsellors } = await db.query<{ id: string }>("insert into public.counsellors(institution_id,user_id,full_name,email) values($1,$2,'Test Counsellor','counsellor@test.invalid') returning id", [institution, counsellorUser]);
+    const counsellorId = counsellors[0].id;
+    await db.query("insert into public.counsellor_working_hours(counsellor_id,weekday,starts_at,ends_at,break_starts_at,break_ends_at,timezone) values($1,$2,'09:00','13:00','12:00','13:00','Asia/Kolkata')", [counsellorId, weekday]);
+
+    await asUser(counsellorUser);
+    const { rows: staffPermissions } = await db.query<{ bookings: boolean; staff: boolean }>(
+      "select public.can_manage($1,'bookings') as bookings, public.can_manage($1,'staff') as staff",
+      [institution],
+    );
+    assert.equal(staffPermissions[0].bookings, true);
+    assert.equal(staffPermissions[0].staff, false);
+
+    await asUser(owner);
+    const { rows: ownerPermissions } = await db.query<{ bookings: boolean }>(
+      "select public.can_manage($1,'bookings') as bookings", [institution],
+    );
+    assert.equal(ownerPermissions[0].bookings, true);
+
+      // Mirror the authorized service-side upsert used by the schedule action.
+      await db.exec("reset role");
+      await db.query(
+        `insert into public.counsellor_working_hours(counsellor_id,weekday,starts_at,ends_at,break_starts_at,break_ends_at,timezone)
+         values($1,$2,'09:00','14:00','12:00','13:00','Asia/Kolkata')
+         on conflict(counsellor_id,weekday) do update set starts_at=excluded.starts_at,ends_at=excluded.ends_at,
+           break_starts_at=excluded.break_starts_at,break_ends_at=excluded.break_ends_at,timezone=excluded.timezone`,
+        [counsellorId, weekday],
+      );
+      const { rows: savedHours } = await db.query<{ ends_at: string; break_starts_at: string }>(
+        "select ends_at::text,break_starts_at::text from public.counsellor_working_hours where counsellor_id=$1 and weekday=$2",
+        [counsellorId, weekday],
+      );
+      assert.match(savedHours[0].ends_at, /^14:00/);
+      assert.match(savedHours[0].break_starts_at, /^12:00/);
+
+      await asUser(student);
+      const beforeBlock = await db.query<{ starts_at: string }>(
+        "select starts_at from public.counselling_available_times($1,$2)", [institution, requestedDate],
+      );
+      assert.ok(beforeBlock.rows.some((row) => new Date(row.starts_at).getTime() === new Date(requestedStart).getTime()));
+
+      await db.exec("reset role");
+      const { rows: blocks } = await db.query<{ id: string }>(
+        "insert into public.counselling_exceptions(counsellor_id,starts_at,ends_at,reason) values($1,$2,$2::timestamptz+interval '1 hour','QA block') returning id",
+        [counsellorId, requestedStart],
+      );
+      await asUser(student);
+      const whileBlocked = await db.query<{ starts_at: string }>(
+        "select starts_at from public.counselling_available_times($1,$2)", [institution, requestedDate],
+      );
+      assert.equal(whileBlocked.rows.some((row) => new Date(row.starts_at).getTime() === new Date(requestedStart).getTime()), false);
+
+      await db.exec("reset role");
+      await db.query("delete from public.counselling_exceptions where id=$1", [blocks[0].id]);
+      await asUser(student);
+      const afterRestore = await db.query<{ starts_at: string }>(
+        "select starts_at from public.counselling_available_times($1,$2)", [institution, requestedDate],
+      );
+      assert.ok(afterRestore.rows.some((row) => new Date(row.starts_at).getTime() === new Date(requestedStart).getTime()));
+
+    await asUser(student);
+    const { rows: available } = await db.query<{ starts_at: string }>("select starts_at from public.counselling_available_times($1,$2)", [institution, requestedDate]);
+    assert.equal(available.length, 4, "lunch break removes noon while the saved 14:00 closing time adds one afternoon slot");
+    const first = await rpc("book_video_counselling", [institution, requestedStart, "Course advice"]);
+    const appointmentId = first.rows[0].result;
+    const { rows: assigned } = await db.query<{ status: string; counsellor_id: string; ends_at: string }>("select status,counsellor_id,ends_at from public.counselling_appointments where id=$1", [appointmentId]);
+    assert.equal(assigned[0].status, "confirmed");
+    assert.equal(assigned[0].counsellor_id, counsellorId);
+    assert.equal(new Date(assigned[0].ends_at).getTime() - new Date(requestedStart).getTime(), 60 * 60_000);
+    await asUser(other);
+    await db.exec("savepoint duplicate_video_booking");
+    await assert.rejects(rpc("book_video_counselling", [institution, requestedStart, ""]), /No counselling slots are available/);
+    await db.exec("rollback to savepoint duplicate_video_booking");
+    const { rows: hidden } = await db.query<{ count: number }>("select count(*)::int as count from public.counselling_appointments");
+    assert.equal(hidden[0].count, 0, "another student cannot read the appointment");
+    await asUser(student);
+    await db.exec("reset role");
+    const { rows: confirmations } = await db.query<{ count: number }>("select count(*)::int as count from public.counselling_reminder_deliveries where appointment_id=$1 and reminder_kind='confirmation'", [appointmentId]);
+    assert.equal(confirmations[0].count, 2);
+    await asUser("", "service_role");
+    const { rows: claims } = await db.query("select * from public.claim_counselling_reminders()");
+    assert.equal(claims.length, 2, "the reminder worker claims one confirmation per participant");
+    const { rows: duplicateClaims } = await db.query("select * from public.claim_counselling_reminders()");
+    assert.equal(duplicateClaims.length, 0, "a live lease prevents duplicate email attempts");
+    await db.exec("reset role");
+    await db.query("update public.counselling_appointments set starts_at=now()+interval '10 minutes',ends_at=now()+interval '70 minutes' where id=$1", [appointmentId]);
+    await asUser("", "service_role");
+    const { rows: tenMinuteClaims } = await db.query("select * from public.claim_counselling_reminders()");
+    assert.equal(tenMinuteClaims.length, 2, "the reminder worker claims an email for each participant");
+    await db.exec("reset role");
+    const { rows: reminderNotices } = await db.query<{ count: number }>("select count(*)::int as count from public.notifications where related_entity_id=$1 and notification_type='counselling_ten_minute'", [appointmentId]);
+    assert.equal(reminderNotices[0].count, 2, "one in-app reminder is saved for each participant");
+
+    await asUser(student);
+    await rpc("manage_video_counselling", [appointmentId, "cancel", null]);
+    await asUser(other);
+    const retry = await rpc("book_video_counselling", [institution, requestedStart, ""]);
+    assert.ok(retry.rows[0].result, "cancellation releases the time");
+    } finally {
+      await db.exec("rollback");
+      await asUser(student);
+    }
+  });
   await asUser("", "anon");
   await t.test(
     "anonymous visitors cannot see pending institutions or private tables",
@@ -823,6 +1018,16 @@ test("migrations enforce privacy, role protection, booking workflows, and report
     "booking-only staff can see their pending institution and bookings but not documents or review notes",
     async () => {
       assert.equal(
+        ((await db.query("select public.can_manage($1,'bookings') as allowed", [institution])).rows as { allowed: boolean }[])[0].allowed,
+        true,
+        "the availability permission authorizes booking management",
+      );
+      assert.equal(
+        ((await db.query("select public.can_manage($1,'staff') as allowed", [institution])).rows as { allowed: boolean }[])[0].allowed,
+        false,
+        "booking staff do not receive the unrelated staff-management permission",
+      );
+      assert.equal(
         (await db.query("select * from public.institutions")).rows.length,
         1,
       );
@@ -1123,6 +1328,70 @@ test("migrations enforce privacy, role protection, booking workflows, and report
       );
     },
   );
+  await t.test("optional counsellors support university bookings, assignment, blocks and reminders", async () => {
+    await db.exec("reset role");
+    for (const file of ["039_institution_weekly_counselling_template.sql", "040_optional_counsellor_assignment.sql", "041_counselling_host_permissions.sql"]) {
+      await db.exec(await readFile(`supabase/migrations/${file}`, "utf8"));
+    }
+    await db.query("update public.institutions set verification_status='approved',published_at=now(),subscription_expires_at=now()+interval '100 days' where id=$1", [institution]);
+    const student = "00000000-0000-4000-8000-000000000066";
+    const other = "00000000-0000-4000-8000-000000000067";
+    await db.query("insert into auth.users(id,email) values($1,'optional-other@test.invalid')",[other]);
+    await db.query("insert into auth.users(id,email) values($1,'optional-student@test.invalid')",[student]);
+    const day = new Date(Date.now() + 50 * 86400000);
+    const date = day.toISOString().slice(0, 10);
+    const start = date + "T10:00:00+05:30";
+    await db.query("insert into public.institution_counselling_weekly_hours values($1,$2,'09:00','13:00','Asia/Kolkata')", [institution, day.getUTCDay()]);
+    await asUser(student);
+    assert.equal((await db.query("select * from public.counselling_available_times($1,$2)", [institution,date])).rows.length, 4);
+    const appointment = (await rpc("book_video_counselling", [institution,start,""])).rows[0].result;
+    assert.equal((await db.query<{ counsellor_id: string | null }>("select counsellor_id from public.counselling_appointments where id=$1",[appointment])).rows[0].counsellor_id,null);
+    await asUser(other);
+    await assert.rejects(rpc("book_video_counselling",[institution,start,""]), /No counselling slots/);
+    await assert.rejects(rpc("reassign_video_counselling",[appointment,null]), /permission/);
+    await db.exec("reset role");
+    const counsellorUser = "00000000-0000-4000-8000-000000000065";
+    await db.query("insert into auth.users(id,email) values($1,'optional@test.invalid')",[counsellorUser]);
+    await db.query("update public.profiles set role='institution_staff' where id=$1",[counsellorUser]);
+    await db.query("insert into public.institution_staff(institution_id,user_id,permissions,status) values($1,$2,array['bookings'],'active')",[institution,counsellorUser]);
+    const counsellor = (await db.query<{id:string}>("insert into public.counsellors(institution_id,user_id,full_name,email) values($1,$2,'Optional Counsellor','optional@test.invalid') returning id",[institution,counsellorUser])).rows[0].id;
+    await db.query("insert into public.counsellor_working_hours(counsellor_id,weekday,starts_at,ends_at) values($1,$2,'09:00','13:00')",[counsellor,day.getUTCDay()]);
+    await asUser(owner);
+    await rpc("reassign_video_counselling",[appointment,counsellor]);
+    assert.equal((await db.query<{counsellor_id:string}>("select counsellor_id from public.counselling_appointments where id=$1",[appointment])).rows[0].counsellor_id,counsellor);
+    assert.equal((await rpc("can_host_video_counselling",[appointment])).rows[0].result,false, "owner cannot host an assigned session");
+    await asUser(counsellorUser);
+    assert.equal((await rpc("can_host_video_counselling",[appointment])).rows[0].result,true);
+    await db.exec("reset role");
+    await db.query("update public.institution_staff set status='inactive' where user_id=$1",[counsellorUser]);
+    await asUser(counsellorUser);
+    assert.equal((await rpc("can_host_video_counselling",[appointment])).rows[0].result,false);
+    await db.exec("reset role");
+    await db.query("update public.counselling_appointments set meeting_started_at=now() where id=$1",[appointment]);
+    await asUser(counsellorUser);
+    await assert.rejects(rpc("extend_video_counselling",[appointment]), /active session host/);
+    await asUser(owner);
+    await rpc("reassign_video_counselling",[appointment,null]);
+    assert.equal((await rpc("can_host_video_counselling",[appointment])).rows[0].result,true);
+    assert.equal((await rpc("extend_video_counselling",[appointment])).rows[0].result,75);
+    await asUser(student);
+    assert.equal((await rpc("can_host_video_counselling",[appointment])).rows[0].result,false);
+    await assert.rejects(rpc("extend_video_counselling",[appointment]), /active session host/);
+    await db.exec("reset role");
+    await db.query("insert into public.institution_counselling_blocks(institution_id,starts_at,ends_at) values($1,$2::timestamptz+interval '1 hour',$2::timestamptz+interval '2 hours')",[institution,start]);
+    await asUser(student);
+    assert.equal((await db.query("select * from public.counselling_available_times($1,$2)",[institution,date])).rows.length,2);
+    await db.exec("reset role");
+    await db.query("insert into public.counselling_reminder_deliveries(appointment_id,recipient_user_id,reminder_kind,channel) values($1,$2,'confirmation','email')",[appointment,counsellorUser]);
+    await asUser("", "service_role");
+    const claims = (await db.query<{appointment_id:string}>("select * from public.claim_counselling_reminders()")).rows;
+    assert.equal(claims.filter(row=>row.appointment_id===appointment).length,2);
+    await asUser(admin);
+    const report = (await db.query<{counsellor_name:string}>("select * from public.admin_video_counselling_report($1::date,$1::date)",[date])).rows;
+    assert.ok(report.some(row=>row.counsellor_name==='University team'));
+    await db.exec("reset role");
+    await db.query("delete from public.counselling_appointments where id=$1",[appointment]);
+  });
   await t.test(
     "university deletion removes dependent records and queues durable file cleanup",
     async () => {
@@ -1237,6 +1506,12 @@ test("migrations enforce privacy, role protection, booking workflows, and report
         },
       ]);
       const id = rows[0].result;
+      await db.exec("reset role");
+      await db.query(
+        "update public.institutions set subscription_expires_at=now()+interval '100 days' where id=$1",
+        [id],
+      );
+      await asUser(setupOwner);
       const status = async () =>
         (
           await db.query<{

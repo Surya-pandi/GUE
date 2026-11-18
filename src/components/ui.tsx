@@ -6,6 +6,8 @@ import { logoutAction } from "@/app/actions";
 import { PwaInstall } from "@/components/pwa-install";
 import { NotificationPopups } from "@/components/notification-popups";
 import { PasswordField } from "@/components/password-field";
+import { GoBackButton } from "@/components/go-back-button";
+import { NotificationBell } from "@/components/notification-bell";
 export function Brand() {
   return (
     <Link href="/" className="brand" aria-label={`${config.name} home`}>
@@ -49,22 +51,26 @@ export async function Header() {
     <header className="site-header">
       <div className="container header-inner">
         <Brand />
-        <nav className="desktop-nav" aria-label="Main navigation">
-          <span className="edition-nav-label">
-            <span className="edition-tricolour" aria-hidden="true" />
-            INDIAN EDITION
-          </span>
-          <Link href="/">Home</Link>
-          <Link href="/how-it-works">How it works</Link>
-          <Link href="/about">About</Link>
-        </nav>
+        {!s && (
+          <nav className="desktop-nav" aria-label="Main navigation">
+            <span className="edition-nav-label">
+              <span className="edition-tricolour" aria-hidden="true" />
+              INDIAN EDITION
+            </span>
+            <Link href="/">Home</Link>
+            <Link href="/how-it-works">How it works</Link>
+            <Link href="/about">About</Link>
+          </nav>
+        )}
         <div className="header-actions">
-          <PwaInstall />
           {s ? (
             <>
-              <Link className="login-link" href="/dashboard">
-                Dashboard
-              </Link>
+              {s.profile.role !== "super_admin" && <NotificationBell
+                userId={s.user.id}
+                href={s.profile.role === "student" ? "/student/dashboard/notifications" : "/institution/dashboard/notifications"}
+                appointmentHref={s.profile.role === "student" ? "/student/dashboard/counselling" : s.user.user_metadata?.account_type === "counsellor" ? "/counsellor/dashboard" : "/institution/dashboard/counsellors"}
+              />}
+              <GoBackButton />
               <form action={logoutAction}>
                 <button className="button small secondary" type="submit">
                   Log out
@@ -73,6 +79,7 @@ export async function Header() {
             </>
           ) : (
             <>
+              <PwaInstall />
               <Link className="button header-login" href="/login">
                 <LogIn size={16} aria-hidden="true" /> Log in
               </Link>
@@ -85,26 +92,17 @@ export async function Header() {
             </>
           )}
         </div>
-        <details className="mobile-menu">
-          <summary aria-label="Open navigation">Menu</summary>
-          <nav aria-label="Mobile navigation">
-            <span className="edition-nav-label">
-              <span className="edition-tricolour" aria-hidden="true" />
-              INDIAN EDITION
-            </span>
-            <Link href="/">Home</Link>
-            <Link href="/how-it-works">How it works</Link>
-            <Link href="/about">About</Link>
-            {s ? (
-              <>
-                <Link href="/dashboard">Dashboard</Link>
-                <form action={logoutAction}>
-                  <button className="button small secondary" type="submit">
-                    Log out
-                  </button>
-                </form>
-              </>
-            ) : (
+        {!s && (
+          <details className="mobile-menu">
+            <summary aria-label="Open navigation">Menu</summary>
+            <nav aria-label="Mobile navigation">
+              <span className="edition-nav-label">
+                <span className="edition-tricolour" aria-hidden="true" />
+                INDIAN EDITION
+              </span>
+              <Link href="/">Home</Link>
+              <Link href="/how-it-works">How it works</Link>
+              <Link href="/about">About</Link>
               <div className="mobile-auth-actions">
                 <Link className="button header-login" href="/login">
                   <LogIn size={16} aria-hidden="true" /> Log in
@@ -116,9 +114,9 @@ export async function Header() {
                   </span>
                 </Link>
               </div>
-            )}
-          </nav>
-        </details>
+            </nav>
+          </details>
+        )}
       </div>
       {s && s.profile.role !== "super_admin" && (
         <NotificationPopups
