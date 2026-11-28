@@ -236,6 +236,32 @@
   outline: 2px solid #d5eee7;
   outline-offset: 2px;
 }
+@media (min-width: 761px) {
+  .dashboard.modern-dashboard.student-workspace {
+    display: grid;
+  }
+  .student-workspace > .workspace-navigation {
+    display: block;
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    top: 100px;
+    align-self: start;
+    min-width: 0;
+  }
+  .student-workspace .workspace-nav-body {
+    display: block;
+  }
+  .student-workspace .workspace-menu-toggle,
+  .student-workspace .workspace-mobile-current {
+    display: none;
+  }
+  .student-workspace > .dashboard-main {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+}
 @media (min-width: 1051px) {
   .dashboard.modern-dashboard.student-workspace {
     grid-template-columns: 300px minmax(0, 1fr);

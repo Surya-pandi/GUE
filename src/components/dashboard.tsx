@@ -85,12 +85,13 @@ type ManagedInstitution = Institution & {
 const menus = {
   student: [
     ["", "Overview", LayoutDashboard],
-    ["/universities", "Explore universities", BookOpen],
+    ["/universities", "Explore universities", Building2],
+    ["/courses", "Explore courses", BookOpen],
     ["saved", "Saved universities", Heart],
-    ["counselling", "Counselling sessions", CalendarDays],
-    ["visits", "Campus visits", CalendarDays],
-    ["notifications", "Notifications", Bell],
+    ["counselling", "My video sessions", CalendarDays],
+    ["visits", "My campus visits", CalendarDays],
     ["profile", "My profile", UserRound],
+    ["notifications", "My notifications", Bell],
     ["settings", "Account settings", Settings],
   ],
   institution: [

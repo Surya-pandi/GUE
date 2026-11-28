@@ -33,9 +33,9 @@ export const dashboardDescriptions: Record<string, string> = {
 export function dashboardNavigationGroup(path: string, role?: string) {
   if (role === "student") {
     if (path === "") return "";
-    if (["/universities", "saved", "profile"].includes(path)) return "Manage";
-    if (["counselling", "visits"].includes(path)) return "Appointments";
-    return "Account & updates";
+    if (["/universities", "/courses", "saved"].includes(path)) return "Explore";
+    if (["counselling", "visits"].includes(path)) return "My appointments";
+    return "My account";
   }
   if (
     [
