@@ -5,7 +5,7 @@
 3. SMTP uses the existing `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM`. Students with email notifications enabled receive a session-start email. Delivery is attempted immediately after the start response and retried by the alert worker.
 4. Local Web Push keys were added to `.env.local`. Copy `NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY`, and `WEB_PUSH_SUBJECT` into deployment environment settings. Keep the private key secret and retain the same pair across deploys. Rebuild after changing the public key.
 5. Set `NEXT_PUBLIC_SITE_URL` to the deployed HTTPS origin so emailed links open the right website. Localhost links only work on the development computer.
-6. Configure an authenticated minute-by-minute GET to `/api/cron/counselling-alerts` with `Authorization: Bearer <CRON_SECRET>` for retries. The repository includes the schedule declaration; verify it is enabled on your hosting platform. Local `next dev` does not run scheduled jobs. Failed deliveries remain queued and expire with the joining window.
+6. The repository schedules a GET to `/api/cron/counselling-alerts` every 15 minutes for retries, compatible with Vercel Hobby Schedules. Set `CRON_SECRET` in Vercel; scheduled path requests include `Authorization: Bearer <CRON_SECRET>`. The start route still attempts delivery immediately. Hobby scheduling jitter can add up to 15 minutes to retry runs. For faster retries, configure a separate authenticated scheduler, or use a plan supporting one-minute schedules with a one-minute jitter window. Local `next dev` does not run scheduled jobs. Failed deliveries remain queued and expire with the joining window.
 
 ## Use
 

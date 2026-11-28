@@ -72,7 +72,7 @@ Application outbox emails and counselling confirmations/reminders use SMTP throu
 
 Application notifications and outbox insertion share the database transaction. `/api/cron/email` requires `Authorization: Bearer <CRON_SECRET>` and claims at most 20 queued emails with `FOR UPDATE SKIP LOCKED`. Delivery retries with backoff and stops after eight attempts. Monitor failed/exhausted rows in `email_outbox`. SMTP cannot guarantee exactly-once delivery if the server accepts a message but the queue update fails.
 
-`vercel.json` invokes the general outbox worker every 15 minutes, which fits Vercel Hobby schedules; counselling reminders are separate and run from Supabase Cron. Add `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` to Vercel.
+`vercel.json` invokes the general outbox and session-alert retry workers every 15 minutes using Vercel Schedules, compatible with Hobby's 15-minute minimum interval and jitter window. Session-start delivery is attempted immediately by the start route; the schedule retries failures. Counselling reminders are separate and run from Supabase Cron. Add `EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SUPABASE_SERVICE_ROLE_KEY`, and `CRON_SECRET` to Vercel. If deployment reports "Schedule jitter (15 minutes) exceeds the cron cadence (1 minutes)", ensure the deployed commit contains the updated `*/15 * * * *` alert schedule. Redeploying an older commit will reuse its invalid configuration.
 
 ### Supabase reminder worker setup
 
