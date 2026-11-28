@@ -4,13 +4,11 @@ import { useState } from "react";
 import Link from "next/link";
 import { ActionForm } from "@/components/action-form";
 import { LocalTime } from "@/components/interactive";
-import { hourlySessionCount } from "@/lib/availability-dates";
 import {
   blockUniversityCounsellingTimeAction,
   manageAction,
   removeUniversityCounsellingBlockAction,
   removeAvailabilitySlotAction,
-  saveUniversityDailyCounsellingHoursAction,
   weeklyCampusVisitAvailabilityAction,
 } from "@/app/actions";
 
@@ -18,36 +16,6 @@ const weekdays = [
   [7, "Sunday"], [1, "Monday"], [2, "Tuesday"], [3, "Wednesday"],
   [4, "Thursday"], [5, "Friday"], [6, "Saturday"],
 ] as const;
-
-function DayAvailabilitySwitch({
-  label,
-  enabled,
-  onChange,
-}: {
-  label: string;
-  enabled: boolean;
-  onChange: (enabled: boolean) => void;
-}) {
-  return (
-    <div className="weekly-availability-day">
-      <strong>{label}</strong>
-      <button
-        className="availability-switch"
-        type="button"
-        role="switch"
-        aria-checked={enabled}
-        aria-label={`${label} availability`}
-        onClick={() => onChange(!enabled)}
-      >
-        <span className="availability-switch-knob" aria-hidden="true" />
-        <span className="availability-switch-state">{enabled ? "ON" : "OFF"}</span>
-      </button>
-      <span className={`weekly-availability-status ${enabled ? "is-available" : "is-unavailable"}`}>
-        {enabled ? "Available" : "Not available"}
-      </span>
-    </div>
-  );
-}
 
 function WeekdayPicker() {
   const [selectedDays, setSelectedDays] = useState<number[]>([]);
@@ -116,12 +84,8 @@ export function ScheduleForm({
   institutionId,
   publiclyBookable,
   availabilityPreview,
-  minNoticeMinutes,
   maxAdvanceDays,
   counsellingTimezone,
-  activeCounsellorCount,
-  currentHours,
-  availableWeekdays,
   blockedTimes,
   visitSlots,
 }: {
@@ -139,24 +103,21 @@ export function ScheduleForm({
 }) {
   const [visitStart, setVisitStart] = useState("");
   const [visitEnd, setVisitEnd] = useState("");
-  const [enabledDays, setEnabledDays] = useState<number[]>(availableWeekdays);
-  const [openingTime, setOpeningTime] = useState(currentHours?.starts_at || "09:00");
-  const [closingTime, setClosingTime] = useState(currentHours?.ends_at || "17:00");
-  const sessionsPerDay = hourlySessionCount(openingTime, closingTime);
+
 
   return (
     <div className="availability-manager">
       <div className="availability-select-intro">
         <h2>When can students meet your team?</h2>
-        <p>Select your days, set opening hours, and publish. Students can then book a private video session directly with your university.</p>
+        <p>Video counselling bookings are open 24 hours a day, every day. Each call lasts 60 minutes from when either participant starts it.</p>
         <Link className="button secondary" href={`/institution/dashboard/counselling-requests?institution=${institutionId}`}>View appointments and join calls</Link>
       </div>
-      {!publiclyBookable && <p className="alert error" role="status">Your university listing is not currently open for student bookings. You can save hours, but the listing must be approved, published and have an active subscription before students can book.</p>}
+      {!publiclyBookable && <p className="alert error" role="status">Your university listing is not currently open for student bookings. The listing must be approved, published and have an active subscription before students can book.</p>}
       <section className="record">
         <h3>What students can book this week</h3>
-        <p>This reflects your saved schedule, existing bookings, blocks and holidays.</p>
+        <p>Times are offered throughout the day, excluding existing bookings and explicitly blocked times.</p>
         <div className="counselling-days">{availabilityPreview.map(day => <div className="counselling-day" key={day.date}><strong>{new Intl.DateTimeFormat("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day.date}T12:00:00Z`))}</strong><span>{day.count === null ? "Could not load" : `${day.count} open times`}</span></div>)}</div>
-        <p className="form-note">Students must book at least {minNoticeMinutes} minutes ahead, up to {maxAdvanceDays} days in advance. Once booked, the host can start at any time from appointments and notify the student to join.</p>
+        <p className="form-note">Students can book now or up to {maxAdvanceDays} days in advance. Once booked, either participant can start at any time from appointments and notify the other to join.</p>
       </section>
 
       <details open className="availability-service-panel" id="weekly-counselling-schedule">
@@ -164,45 +125,13 @@ export function ScheduleForm({
           <span className="availability-service-icon" aria-hidden="true">01</span>
           <span className="availability-service-copy">
             <strong>Online counselling</strong>
-            <small>{availableWeekdays.length} of 7 days available · {activeCounsellorCount} active counsellor{activeCounsellorCount === 1 ? "" : "s"}</small>
+            <small>24 hours a day, 7 days a week</small>
           </span>
           <span className="availability-service-arrow" aria-hidden="true" />
         </summary>
         <div className="availability-service-content">
           <p className="eyebrow">ONLINE COUNSELLING</p>
-          <h2>Set weekly counselling availability</h2>
-          <p className="availability-service-description">Choose which days the university is available. The hours below apply to each day switched on.</p>
-          <div className="inline-actions">
-            <button type="button" className="button secondary" onClick={() => setEnabledDays([1, 2, 3, 4, 5])}>Monday–Friday</button>
-            <button type="button" className="button secondary" onClick={() => setEnabledDays([0, 1, 2, 3, 4, 5, 6])}>Every day</button>
-            <button type="button" className="button secondary" onClick={() => setEnabledDays([])}>Close all days</button>
-          </div>
-          <div className="weekly-availability-grid" aria-label="Weekly university availability">
-            {weekdays.map(([day, label]) => (
-              <DayAvailabilitySwitch
-                key={day}
-                label={label}
-                enabled={enabledDays.includes(day === 7 ? 0 : day)}
-                onChange={(enabled) => {
-                  const selectedDay = day === 7 ? 0 : day;
-                  setEnabledDays((current) => enabled
-                    ? [...current, selectedDay]
-                    : current.filter((value) => value !== selectedDay));
-                }}
-              />
-            ))}
-          </div>
-          {activeCounsellorCount === 0 && <p className="form-note">No active counsellors yet. You can save the university&apos;s weekly hours now. Students can book directly with the university. Assign a counsellor only when needed. <Link className="text-link" href={`/institution/dashboard/counsellors?institution=${institutionId}`}>Manage counsellors</Link>.</p>}
-          <ActionForm action={saveUniversityDailyCounsellingHoursAction} submit={enabledDays.length ? "Publish counselling availability" : "Save closed schedule"} submitDisabled={enabledDays.length > 0 && sessionsPerDay === 0}>
-            <input type="hidden" name="institution_id" value={institutionId} />
-            {enabledDays.map((day) => <input key={day} type="hidden" name="weekdays" value={day} />)}
-            <div className="form-grid">
-              <label className="field"><span>Opens at ({counsellingTimezone})</span><input type="time" name="starts_at" value={openingTime} onChange={event => setOpeningTime(event.target.value)} required={enabledDays.length > 0} /></label>
-              <label className="field"><span>Closes at ({counsellingTimezone})</span><input type="time" name="ends_at" value={closingTime} onChange={event => setClosingTime(event.target.value)} required={enabledDays.length > 0} /></label>
-            </div>
-            <p className="availability-result" role="status">{enabledDays.length ? sessionsPerDay ? `${enabledDays.length} days per week · ${sessionsPerDay} one-hour times per day before existing bookings, holidays and notice rules. Save below to publish these changes.` : "Allow at least one full hour between opening and closing." : "Saving will close new bookings on every day. Existing appointments stay scheduled."}</p>
-            <p className="form-note">These hours create one-hour appointment start times. Saving updates the selected days for every active counsellor; existing appointments and date-specific blocks remain unchanged.</p>
-          </ActionForm>
+<h2>24-hour video counselling</h2><p>Students can book now or choose a later time on any day. Your team or the booked student can start a session whenever ready. Remove specific times below when needed.</p>
           <details className="record availability-exception">
             <summary>Remove one date and time from availability</summary>
             <ActionForm action={blockUniversityCounsellingTimeAction} submit="Remove this time">

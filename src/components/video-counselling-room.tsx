@@ -34,7 +34,7 @@ function RemoteAudio({ participant, local }: { participant: Participant; local: 
   return <audio ref={setElement} autoPlay muted={local} />;
 }
 
-export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: string; role: "student" | "counsellor" }) {
+export function VideoCounsellingRoom({ appointmentId, role, newSessionHref }: { appointmentId: string; role: "student" | "counsellor"; newSessionHref: string }) {
   const [room, setRoom] = useState<Room | null>(null);
   const [connected, setConnected] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<VideoConnectionStatus>("connecting");
@@ -59,7 +59,7 @@ export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: s
         if (!response.ok) return;
         const state = await response.json();
         if (!active) return;
-        if (state.status === "completed") {
+        if (state.status !== "confirmed" || state.ended) {
           setEnded(true); setConnected(false); setError("");
           void clientRoom.disconnect();
         } else if (state.endsAt) setEndsAt(state.endsAt);
@@ -158,8 +158,8 @@ export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: s
   return (
     <section className="guxpo-video-room" aria-label="Private video counselling room">
       <header className="guxpo-video-header"><div><span className="workspace-kicker">GUXPO PRIVATE COUNSELLING</span><h1>Video counselling</h1></div><span className={`guxpo-connection ${connected ? "online" : "offline"}`}>{videoConnectionLabel(connectionStatus, ended)}</span></header>
-      {remaining <= 10 && remaining > 0 && <p className="alert" role="status">This session is scheduled to end in {remaining} minute{remaining === 1 ? "" : "s"}. The call will stay connected unless participants choose to leave.</p>}
-      {remaining === 0 && endsAt && <p className="alert" role="status">The scheduled hour has ended. You can continue talking; the room will not disconnect you automatically.</p>}
+      {remaining <= 10 && remaining > 0 && <p className="alert" role="status">This session is scheduled to end in {remaining} minute{remaining === 1 ? "" : "s"}. Request a new session if you need another call after this one ends.</p>}
+      {remaining === 0 && endsAt && <p className="alert" role="status">The session time has ended. Request a new video session to meet again.</p>}
       {error && <p className="alert error" role="alert">{error}</p>}
       <div className="guxpo-video-grid" data-track-revision={version}>
         {participants.length ? participants.flatMap((participant) => {
@@ -184,7 +184,7 @@ export function VideoCounsellingRoom({ appointmentId, role }: { appointmentId: s
         {role === "counsellor" && <button className="button danger" type="button" onClick={() => void endForEveryone()} disabled={ending}>{ending ? "Ending…" : "End meeting for everyone"}</button>}
         <button className="button danger" type="button" onClick={() => room?.disconnect()}>Leave meeting</button>
       </div>}
-      {ended && <div className="alert success" role="status"><strong>Session completed</strong><p>This appointment is marked completed for you and the other participant.</p><Link className="button" href={role === "student" ? "/student/dashboard/counselling" : "/dashboard"}>View my dashboard</Link></div>}
+      {ended && <div className="alert success" role="status"><strong>Session ended</strong><p>This session has ended permanently. To meet again, the student must request a new video session.</p>{role === "student" && <Link className="button" href={newSessionHref}>Request a new video session</Link>}<Link className="button secondary" href={role === "student" ? "/student/dashboard/counselling" : "/dashboard"}>View my dashboard</Link></div>}
       <p className="form-note">Microphone and camera start off. Allow browser access when you turn them on. GUXPO does not record this call.</p>
     </section>
   );

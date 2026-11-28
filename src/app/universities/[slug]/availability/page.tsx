@@ -73,14 +73,14 @@ export default async function AvailabilityPage({
       <section className="form-card wide availability-checker">
         <p className="eyebrow">{university.name}</p>
         <h1>{kind === "visit" ? "Schedule a campus visit" : rescheduleId ? "Reschedule your video session" : "Schedule online counselling"}</h1>
-        {kind === "counselling" && <p>Choose an available day and time, then confirm your private video appointment. <Link className="text-link" href="/student/dashboard/counselling">My appointments</Link></p>}
+        {kind === "counselling" && <p>Book now or choose a time, 24 hours a day. Your 60-minute call begins when either participant starts it. <Link className="text-link" href="/student/dashboard/counselling">My appointments</Link></p>}
         <p>Choose a service and date. We’ll show each service in the university’s local time.</p>
 
         <div className="availability-choice-grid" aria-label="Choose an availability type">
           <Link className={`availability-choice ${kind === "counselling" ? "selected" : ""}`} href={counsellingHref} aria-current={kind === "counselling" ? "page" : undefined}>
             <span className="eyebrow">ONLINE COUNSELLING</span>
             <strong>Check online counselling times</strong>
-            <span>One-to-one online sessions, 60 minutes each.</span>
+            <span>Book around the clock. Calls last 60 minutes.</span>
           </Link>
           <Link className={`availability-choice ${kind === "visit" ? "selected" : ""}`} href={visitHref} aria-current={kind === "visit" ? "page" : undefined}>
             <span className="eyebrow">CAMPUS VISIT</span>
@@ -131,7 +131,7 @@ export default async function AvailabilityPage({
           <div className="availability-result empty-result" role="status">
           <strong>{kind === "visit" ? "No campus visit times are open for this date." : "No counselling slots are available on this date. Please select another date."}</strong>
             <p>
-              The university may not have published a schedule for this date, all matching times may have passed or filled, or its listing may not currently be active. Counselling availability includes future 60-minute appointments only.
+              The university may not have published a schedule for this date, all matching times may have passed or filled, or its listing may not currently be active.
             </p>
             <p>Choose another date above, or contact {university.name} to ask about its schedule.</p>
           </div>

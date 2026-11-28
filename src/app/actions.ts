@@ -899,7 +899,9 @@ export async function requestCounsellingAction(
   const { supabase } = await requireUser(["student"]);
   try {
     const institution = uuid.parse(text(f, "institution_id"));
-    const requestedStartsAt = timestampWithTimezone(f, "requested_starts_at", "Choose a valid counselling time.");
+    const requestedStartsAt = text(f, "book_now") === "true" && !text(f, "reschedule_id")
+      ? null
+      : timestampWithTimezone(f, "requested_starts_at", "Choose a valid counselling time.");
     const notes = z.string().max(2000).parse(text(f, "notes"));
     const rescheduleId = text(f, "reschedule_id");
     const { error } = rescheduleId

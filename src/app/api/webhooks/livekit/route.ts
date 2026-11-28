@@ -1,4 +1,5 @@
-import { WebhookReceiver } from "livekit-server-sdk";
+import { counsellingSessionState } from "@/lib/video-session-access";
+import { RoomServiceClient, WebhookReceiver } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { serviceDb } from "@/lib/supabase/admin";
 import { revalidatePath } from "next/cache";
@@ -21,10 +22,24 @@ export async function POST(request: Request) {
   if (!roomName) return NextResponse.json({ received: true });
   const admin = serviceDb();
   const { data: appointment, error } = await admin.from("counselling_appointments")
-    .select("id,institution_id,student_id,counsellor_id,status,student_attended,counsellor_attended,meeting_started_at")
+    .select("id,institution_id,student_id,counsellor_id,status,student_attended,counsellor_attended,meeting_started_at,meeting_ended_at,ends_at,live_ends_at")
     .eq("room_name", roomName).maybeSingle();
   if (error) return NextResponse.json({ error: "Appointment lookup failed." }, { status: 503 });
   if (!appointment) return NextResponse.json({ received: true });
+  // A previously issued token must not keep a recreated, ended room alive.
+  if ((counsellingSessionState(appointment) === "closed")
+    && ["room_started", "participant_joined"].includes(event.event)) {
+    const url = process.env.LIVEKIT_URL;
+    if (!url) return NextResponse.json({ error: "Room cleanup is not configured." }, { status: 503 });
+    try {
+      await new RoomServiceClient(url, apiKey, apiSecret).deleteRoom(roomName);
+    } catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "not_found")) {
+        return NextResponse.json({ error: "Closed room cleanup must be retried." }, { status: 503 });
+      }
+    }
+    return NextResponse.json({ received: true });
+  }
   const identity = event.participant?.identity;
   if (event.event === "participant_joined" && identity && appointment.status === "confirmed") {
     const student = identity === appointment.student_id;

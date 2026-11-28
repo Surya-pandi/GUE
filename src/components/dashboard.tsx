@@ -1,3 +1,5 @@
+import { SessionJoinLink } from "@/components/session-join-link";
+import { counsellingSessionState } from "@/lib/video-session-access";
 import { StudentSummary, type StudentSummaryData } from "@/components/student-summary";
 import { SessionStatusRefresh } from "@/components/session-status-refresh";
 import { DashboardNavigation } from "@/components/dashboard-navigation";
@@ -697,7 +699,7 @@ export async function Dashboard({
   } else if (section === "counselling" && role === "student") {
     const { data: appointments, error } = await supabase
       .from("counselling_appointments")
-      .select("id,institution_id,counsellor_id,starts_at,ends_at,status,student_notes,live_ends_at,counsellors(full_name,photo_url,department,specialization)")
+      .select("id,institution_id,counsellor_id,starts_at,ends_at,status,student_notes,meeting_ended_at,live_ends_at,counsellors(full_name,photo_url,department,specialization)")
       .eq("student_id", user.id)
       .order("starts_at", { ascending: false });
     if (isMissingHostSessionSchema(error)) {
@@ -716,14 +718,14 @@ export async function Dashboard({
     const institutionById = new Map((institutions || []).map((item) => [item.id, item]));
     const feedbackIds = new Set((feedback || []).map((item) => item.appointment_id));
     const now = Date.now();
-    const upcoming = (appointments || []).filter((item) => item.status === "confirmed" && (!item.live_ends_at || new Date(item.live_ends_at).getTime() + 15 * 60_000 > now)).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-    const elapsed = (appointments || []).filter(item => item.status === "confirmed" && item.live_ends_at && new Date(item.live_ends_at).getTime() + 15 * 60_000 <= now);
+    const upcoming = (appointments || []).filter((item) => counsellingSessionState(item, now) !== "closed").sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+    const elapsed = (appointments || []).filter(item => item.status === "confirmed" && counsellingSessionState(item, now) === "closed");
     const completed = (appointments || []).filter((item) => item.status === "completed");
     const cancelled = (appointments || []).filter((item) => item.status === "cancelled" || item.status === "no_show");
     const card = (appointment: NonNullable<typeof appointments>[number]) => {
       const university = institutionById.get(appointment.institution_id);
       const counsellor = Array.isArray(appointment.counsellors) ? appointment.counsellors[0] : appointment.counsellors;
-      const canJoin = appointment.status === "confirmed" && appointment.live_ends_at && now < new Date(appointment.live_ends_at).getTime() + 15 * 60_000;
+      const state = counsellingSessionState(appointment, now);
       return (
         <article className="record booking-card" id={`appointment-${appointment.id}`} key={appointment.id}>
           <div className="record-top"><h3>{university?.name || "Video counselling"}</h3><Status value={appointment.status} /></div>
@@ -732,8 +734,8 @@ export async function Dashboard({
           {counsellor && <p>Counsellor: {counsellor.full_name}{counsellor.department ? ` · ${counsellor.department}` : ""}</p>}
           {appointment.student_notes && <p>Your notes: {appointment.student_notes}</p>}
           {university?.slug && <Link className="text-link" href={`/universities/${university.slug}`}>View university profile</Link>}
-          {appointment.status === "confirmed" && (!appointment.live_ends_at || canJoin) && <p><Link className="button" href={`/counselling/join/${appointment.id}`}>{canJoin ? "Join live video call" : "Open waiting room"}</Link></p>}
-          {appointment.status === "confirmed" && !appointment.live_ends_at && new Date(appointment.starts_at).getTime() > now && (
+          {state !== "closed" && <p><SessionJoinLink appointment={appointment} /></p>}
+          {state === "ready" && new Date(appointment.starts_at).getTime() > now && (
             <div className="inline-actions">
               {university?.slug && <Link className="button secondary" href={`/universities/${university.slug}/availability?kind=counselling&reschedule=${appointment.id}`}>Reschedule</Link>}
               <ActionForm action={manageVideoCounsellingAction} submit="Cancel appointment">
@@ -741,6 +743,7 @@ export async function Dashboard({
               </ActionForm>
             </div>
           )}
+          {state === "closed" && <p>This session is closed. {university?.slug && <Link className="button secondary" href={`/universities/${university.slug}/availability?kind=counselling`}>Request a new video session</Link>}</p>}
           {appointment.status === "completed" && !feedbackIds.has(appointment.id) && (
             <ActionForm action={submitCounsellingFeedbackAction} submit="Send feedback">
               <Hidden values={{ appointment_id: appointment.id }} />
@@ -787,7 +790,7 @@ export async function Dashboard({
     check(studentsError);
     const studentById = new Map((students || []).map((student) => [student.id, student]));
     const { data: videoBookings, error: videoError } = await supabase.from("counselling_appointments")
-      .select("id,student_id,starts_at,ends_at,status,student_notes,counsellor_id,counsellors(full_name)")
+      .select("id,student_id,starts_at,ends_at,status,student_notes,counsellor_id,meeting_ended_at,live_ends_at,counsellors(full_name)")
       .eq("institution_id", instId).order("starts_at", { ascending: false });
     check(videoError);
     const { data: videoStudents, error: videoStudentError } = await supabase.rpc("university_student_details", { institution: instId, source: "video" });
@@ -805,9 +808,10 @@ export async function Dashboard({
         <p>Host: {host?.full_name || "University team"}</p>
         {student ? <StudentSummary student={student} /> : <p>Student details are temporarily unavailable.</p>}
         {appointment.student_notes && <p>Student notes: {appointment.student_notes}</p>}
-        {appointment.status === "confirmed" && <>
-          {!appointment.counsellor_id && <Link className="button" href={`/counselling/join/${appointment.id}`}>Start or open video session</Link>}
-          {new Date(appointment.starts_at).getTime() > Date.now() && <ActionForm action={reassignVideoCounsellingAction} submit="Save assignment">
+        {counsellingSessionState(appointment) === "closed" && <p>This session is closed. The student must request a new video session.</p>}
+        {counsellingSessionState(appointment) !== "closed" && <>
+          {!appointment.counsellor_id && <SessionJoinLink appointment={appointment} />}
+          {counsellingSessionState(appointment) === "ready" && new Date(appointment.starts_at).getTime() > Date.now() && <ActionForm action={reassignVideoCounsellingAction} submit="Save assignment">
             <Hidden values={{ appointment_id: appointment.id }} />
             <label className="field"><span>Counsellor (optional)</span><select name="counsellor_id" defaultValue={appointment.counsellor_id || "university"}>
               <option value="university">University team (no counsellor assigned)</option>
@@ -1032,7 +1036,6 @@ export async function Dashboard({
               <h3><Link href={`/notifications/${n.id}`} prefetch={false}>{n.title}</Link></h3>
               <p>{n.message}</p>
               <Link className="text-link" href={`/notifications/${n.id}`} prefetch={false}>View details</Link>
-              {n.notification_type === "counselling_started" && n.related_entity_id && <Link className="button" href={`/counselling/join/${n.related_entity_id}`}>Join video session</Link>}
               <p className="subtle">
                 <LocalTime value={n.created_at} />
               </p>

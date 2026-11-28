@@ -10,6 +10,7 @@ type NotificationToast = {
   id: string;
   title: string;
   message: string;
+  notification_type?: string;
 };
 
 export function NotificationPopups({
@@ -43,6 +44,7 @@ export function NotificationPopups({
           const notification = payload.new as NotificationToast;
           setItems((current) => [...current, notification].slice(-3));
           router.refresh();
+          if (notification.notification_type === "counselling_started") return;
           window.setTimeout(() => {
             setItems((current) => current.filter((item) => item.id !== notification.id));
           }, 8000);
@@ -65,7 +67,7 @@ export function NotificationPopups({
           <div className="notification-toast-copy">
             <strong>{item.title}</strong>
             <p>{item.message}</p>
-            <Link href={`/notifications/${item.id}`} prefetch={false} onClick={() => { void supabase?.rpc("mark_my_notifications_read", { notification: item.id }); }}>View details</Link>
+            <Link href={`/notifications/${item.id}`} prefetch={false} onClick={() => { void supabase?.rpc("mark_my_notifications_read", { notification: item.id }); }}>{item.notification_type === "counselling_started" ? "Join video session" : "View details"}</Link>
           </div>
           <button
             className="notification-toast-close"

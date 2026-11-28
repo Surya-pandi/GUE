@@ -1,3 +1,4 @@
+import { counsellingSessionState } from "@/lib/video-session-access";
 import { AccessToken } from "livekit-server-sdk";
 import { NextResponse } from "next/server";
 import { session } from "@/lib/auth";
@@ -12,17 +13,17 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { data: appointment, error } = await current.supabase
     .from("counselling_appointments")
-    .select("id,institution_id,room_name,counsellor_id,student_id,starts_at,ends_at,status,meeting_started_at,live_ends_at")
+    .select("id,institution_id,room_name,counsellor_id,student_id,starts_at,ends_at,status,meeting_started_at,meeting_ended_at,live_ends_at")
     .eq("id", id)
     .maybeSingle();
   if (error || !appointment) return NextResponse.json({ error: "Appointment not found." }, { status: 404 });
   const { data: canHost } = await current.supabase.rpc("can_host_video_counselling", { appointment: id });
   const isStudent = appointment.student_id === current.user.id;
   if (!isStudent && !canHost) return NextResponse.json({ error: "You are not a participant in this session." }, { status: 403 });
-  if (appointment.status !== "confirmed") return NextResponse.json({ error: "This appointment is not confirmed." }, { status: 409 });
+  if (counsellingSessionState(appointment) === "closed") return NextResponse.json({ error: "This session is closed. Request a new video session." }, { status: 409 });
   const tokenTtlSeconds = hostStartedTokenTtlSeconds(appointment.meeting_started_at, appointment.live_ends_at);
   if (tokenTtlSeconds === null) {
-    const error = appointment.live_ends_at ? "The joining window has ended." : "Wait for the counsellor to start this session.";
+    const error = appointment.live_ends_at ? "The joining window has ended." : "Start this session from the session page before joining.";
     return NextResponse.json({ error }, { status: 403 });
   }
   const livekitUrl = process.env.LIVEKIT_URL;

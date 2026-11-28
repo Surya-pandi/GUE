@@ -22,11 +22,8 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
   const apiSecret = process.env.LIVEKIT_API_SECRET;
   if (!livekitUrl || !apiKey || !apiSecret) return NextResponse.json({ error: "Video service is not configured." }, { status: 503 });
   try {
-    const rooms = new RoomServiceClient(livekitUrl, apiKey, apiSecret);
-    try { await rooms.deleteRoom(appointment.room_name); }
-    catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && error.code === "not_found")) throw error;
-    }
+    // Close application access before deleting the room. Cleanup can be retried
+    // without ever reopening the completed appointment.
     const admin = serviceDb();
     const { error } = await admin.from("counselling_appointments").update({
       meeting_ended_at: new Date().toISOString(),
@@ -34,6 +31,11 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
       updated_at: new Date().toISOString(),
     }).eq("id", appointment.id).eq("status", "confirmed");
     if (error) throw error;
+    const rooms = new RoomServiceClient(livekitUrl, apiKey, apiSecret);
+    try { await rooms.deleteRoom(appointment.room_name); }
+    catch (error) {
+      if (!(error && typeof error === "object" && "code" in error && error.code === "not_found")) throw error;
+    }
     revalidatePath("/student/dashboard", "layout");
     revalidatePath("/institution/dashboard", "layout");
     revalidatePath("/counsellor/dashboard");

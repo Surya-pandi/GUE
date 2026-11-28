@@ -188,3 +188,12 @@ Apply `021_automatic_university_publication.sql` after migration 020 to eliminat
 Students can check online counselling and campus-visit times separately from a university profile. Counselling appointments are 60 minutes; campus-visit results show opening and closing times plus remaining visitor places. Universities can publish weekly hours for both services or add one-time exceptions. Students can request a listed time, and universities manage counselling confirmations from their dashboard.
 
 Migration `041_counselling_host_permissions.sql` unifies host authorization for joining, ending and extending video sessions, requires active counsellor/staff membership, and excludes previous hosts from pending reminder deliveries. Apply it before deploying the updated video routes.
+
+
+## Round-the-clock video booking
+
+Apply `supabase/migrations/044_round_the_clock_counselling.sql` after migration 043 before deploying this update. Students can book for now or reserve hourly times on any day, including midnight. Weekly opening hours, holidays and minimum notice no longer restrict video bookings; explicit university blocks, existing reservations, the advance-booking limit and listing eligibility still apply. Campus visits are unchanged. Calls remain 60 minutes from the university host's start, with the existing host extension controls.
+
+Starting a session already queues the student's website notification, email (when enabled in their preferences), and push messages for their subscribed devices in one transaction. The start route delivers email and push after responding. Configure application SMTP, `EMAIL_FROM`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY`, `WEB_PUSH_PRIVATE_KEY` and `WEB_PUSH_SUBJECT`; retain the session-alert retry worker. Students must enable device alerts on their phone; iPhone/iPad users may need to open the installed Home Screen app. Email goes to the student's account email, which can be received in their phone's mail app. Session-start website popups remain visible until dismissed and link to the room.
+
+Automated tests cover 24 hourly choices without a weekly schedule, midnight and immediate booking, overlap protection, blocked times, host authorization, and deduplicated email/push queue insertion. Actual mobile push and email delivery require a configured deployment and real-device verification.

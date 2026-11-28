@@ -37,7 +37,7 @@ export async function deliverCounsellingAlerts(notice: string | null = null) {
       try {
         if (!validPushEndpoint(item.endpoint)) throw new Error("Unsupported push endpoint");
         await webpush.sendNotification({ endpoint: item.endpoint, keys: { p256dh: item.p256dh, auth: item.auth } },
-          JSON.stringify({ title: "Your video session is ready", body: "Your counsellor has started. Tap to join your private room.", url: `/counselling/join/${item.appointment_id}`, tag: `counselling-${item.appointment_id}` }),
+          JSON.stringify({ title: "Your video session is ready", body: "Your video session has started. Tap to join your private room.", url: `/counselling/join/${item.appointment_id}`, tag: `counselling-${item.appointment_id}` }),
           { vapidDetails: { publicKey, privateKey, subject: process.env.WEB_PUSH_SUBJECT || "mailto:info@guxpo.com" }, TTL: 300, urgency: "high", timeout: 5000 });
         await db.from("counselling_push_outbox").update({ sent_at: new Date().toISOString(), locked_until: null }).eq("id", item.id);
       } catch (error) {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PushNotificationSettings } from "@/components/push-notification-settings";
 import { ActionForm } from "@/components/action-form";
 import { requestCounsellingAction } from "@/app/actions";
 
@@ -14,6 +15,17 @@ export function CounsellingBookingPicker({ days, institutionId, timezone, resche
   const day = days.find(day => day.date === date)!;
   const timeLabel = (value: string) => new Intl.DateTimeFormat("en-IN", { timeZone: timezone, hour: "numeric", minute: "2-digit" }).format(new Date(value));
   return <div className="counselling-picker">
+    {!rescheduleId && <section className="record">
+      <h2>Book for now</h2>
+      <p>Booking is open 24 hours a day. Request a 60-minute session now, subject to existing bookings and blocked times. Either you or the university can start the booked call at any time.</p>
+      <ActionForm action={requestCounsellingAction} submit="Book for now">
+        <input type="hidden" name="institution_id" value={institutionId} />
+        <input type="hidden" name="book_now" value="true" />
+        <label className="field"><span>What would you like to discuss? (optional)</span><textarea name="notes" maxLength={2000} rows={3} /></label>
+      </ActionForm>
+    </section>}
+    <p>Enable alerts on this phone to receive a popup when your university starts. Email alerts use your account email and notification settings.</p>
+    <PushNotificationSettings />
     <h2>1. Choose an available day</h2>
     <p>All times are in {timezone}. Each video appointment lasts 60 minutes.</p>
     <div className="counselling-days" aria-label="Appointment dates">
@@ -35,7 +47,7 @@ export function CounsellingBookingPicker({ days, institutionId, timezone, resche
     {selected && <section className="counselling-confirmation">
       <h2>3. {rescheduleId ? "Confirm your new time" : "Confirm your appointment"}</h2>
       <p><strong>{new Intl.DateTimeFormat("en-IN", { timeZone: timezone, dateStyle: "full" }).format(new Date(selected))} · {timeLabel(selected)}</strong></p>
-      <p>Your university team will host the call. When your counsellor starts, you will receive a website alert and can join immediately. Enable device alerts from the notification menu to receive them outside the website.</p>
+      <p>Either you or your university team can start the call at any time. When your counsellor starts, you will receive a website alert and can join immediately. Enable device alerts from the notification menu to receive them outside the website.</p>
       <ActionForm key={selected} action={requestCounsellingAction} submit={rescheduleId ? "Confirm reschedule" : "Book video counselling"}>
         <input type="hidden" name="institution_id" value={institutionId} />
         <input type="hidden" name="requested_starts_at" value={selected} />

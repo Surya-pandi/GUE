@@ -1,3 +1,5 @@
+import { SessionJoinLink } from "@/components/session-join-link";
+import { counsellingSessionState } from "@/lib/video-session-access";
 import "@/app/dashboard.css";
 import { SessionStatusRefresh } from "@/components/session-status-refresh";
 import { uuid } from "@/lib/validation";
@@ -27,7 +29,7 @@ export default async function CounsellorDashboard({ searchParams }: { searchPara
   if (!counsellor) return <main className="container"><Empty title="Counsellor profile not found">Ask your university administrator to resend or review your counsellor invitation.</Empty></main>;
 
   const focus = (await searchParams).appointment;
-  let appointmentQuery = supabase.from("counselling_appointments").select("id,student_id,starts_at,ends_at,status,student_notes,meeting_started_at,live_ends_at,student_attended,counsellor_attended").eq("counsellor_id", counsellor.id);
+  let appointmentQuery = supabase.from("counselling_appointments").select("id,student_id,starts_at,ends_at,status,student_notes,meeting_started_at,meeting_ended_at,live_ends_at,student_attended,counsellor_attended").eq("counsellor_id", counsellor.id);
   if (uuid.safeParse(focus).success) appointmentQuery = appointmentQuery.eq("id", focus!);
   const [{ data: appointments, error: appointmentError }, { data: hours, error: hoursError }, { data: university }] = await Promise.all([
     appointmentQuery.order("starts_at", { ascending: true }).limit(100),
@@ -46,8 +48,8 @@ export default async function CounsellorDashboard({ searchParams }: { searchPara
   const names = new Map((students || []).map((student) => [student.id, student]));
   const timezone = hours?.[0]?.timezone || university?.counselling_timezone || "Asia/Kolkata";
   const now = Date.now();
-  const upcoming = (appointments || []).filter((appointment) => appointment.status === "confirmed" && (!appointment.live_ends_at || new Date(appointment.live_ends_at).getTime() + 15 * 60_000 > now));
-  const past = (appointments || []).filter((appointment) => appointment.status !== "confirmed" || (appointment.live_ends_at && new Date(appointment.live_ends_at).getTime() + 15 * 60_000 <= now));
+  const upcoming = (appointments || []).filter((appointment) => counsellingSessionState(appointment, now) !== "closed");
+  const past = (appointments || []).filter((appointment) => counsellingSessionState(appointment, now) === "closed");
 
   return (
     <main className="container dashboard-main counsellor-modern">
@@ -65,7 +67,7 @@ export default async function CounsellorDashboard({ searchParams }: { searchPara
             <p>{dateTime(appointment.starts_at, timezone)} ({timezone}) · 60 minutes</p>
             {student?.phone && <p>Student phone: {student.phone}</p>}
             {appointment.student_notes && <p>Student notes: {appointment.student_notes}</p>}
-            <a className="button" href={`/counselling/join/${appointment.id}`}>{appointment.live_ends_at ? "Return to live session" : "Start video session"}</a>
+            <SessionJoinLink appointment={appointment} />
           </article>
         );
       }) : <Empty title="No upcoming appointments">New confirmed bookings will appear here.</Empty>}
