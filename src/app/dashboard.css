@@ -189,6 +189,63 @@
   padding: 16px 8px;
   font-size: 12px;
 }
+/* Student menu follows the spacious navy and mint university sidebar. */
+.student-workspace .workspace-navigation {
+  background: #142c40;
+  border-radius: 22px;
+  padding: 22px 18px 18px;
+}
+.student-workspace .workspace-nav-group {
+  margin-top: 30px;
+}
+.student-workspace .workspace-nav-group:first-child {
+  margin-top: 14px;
+}
+.student-workspace .workspace-nav-group > p {
+  color: #adc3d1;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+  padding-inline: 15px;
+}
+.student-workspace .workspace-nav-group a {
+  min-height: 54px;
+  gap: 14px;
+  margin-block: 4px;
+  padding: 14px 15px;
+  border-radius: 11px;
+  font-size: 14px;
+  color: #edf4fa;
+}
+.student-workspace .workspace-nav-group a > svg:first-child {
+  width: 21px;
+  height: 21px;
+  color: #adc3d1;
+  opacity: 1;
+}
+.student-workspace .workspace-nav-group a.active {
+  background: #d5eee7;
+  color: #173e4a;
+  font-weight: 650;
+}
+.student-workspace .workspace-nav-group a.active svg {
+  color: #365f63;
+}
+.student-workspace .workspace-nav-group a:focus-visible {
+  outline: 2px solid #d5eee7;
+  outline-offset: 2px;
+}
+@media (min-width: 1051px) {
+  .dashboard.modern-dashboard.student-workspace {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}
+@media (min-width: 761px) and (max-width: 1050px) {
+  .dashboard.modern-dashboard.student-workspace {
+    grid-template-columns: 270px minmax(0, 1fr);
+  }
+}
 .workspace-page-bar {
   display: flex;
   align-items: center;

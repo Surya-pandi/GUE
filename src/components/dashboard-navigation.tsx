@@ -69,7 +69,7 @@ export function DashboardNavigation({
         <nav>
           {groups.map((group) => (
             <div className="workspace-nav-group" key={group}>
-              <p>{group}</p>
+              {group && <p>{group}</p>}
               {filtered
                 .filter((item) => item.group === group)
                 .map((item) => (

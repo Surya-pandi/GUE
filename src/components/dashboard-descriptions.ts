@@ -30,7 +30,13 @@ export const dashboardDescriptions: Record<string, string> = {
   removed: "Review removed universities and restore eligible listings.",
 };
 
-export function dashboardNavigationGroup(path: string) {
+export function dashboardNavigationGroup(path: string, role?: string) {
+  if (role === "student") {
+    if (path === "") return "";
+    if (["/universities", "saved", "profile"].includes(path)) return "Manage";
+    if (["counselling", "visits"].includes(path)) return "Appointments";
+    return "Account & updates";
+  }
   if (
     [
       "",

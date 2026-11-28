@@ -1710,7 +1710,7 @@ export async function Dashboard({
     );
   return (
     <div
-      className={`container dashboard modern-dashboard ${role === "admin" ? "admin-workspace" : "portal-workspace"}`}
+      className={`container dashboard modern-dashboard ${role === "admin" ? "admin-workspace" : role === "student" ? "portal-workspace student-workspace" : "portal-workspace"}`}
     >
       {role === "institution" &&
         institution &&
@@ -1739,7 +1739,7 @@ export async function Dashboard({
         name={profile.full_name || "Your account"}
         items={visibleMenu.map(([path, label, Icon]) => {
           const I = Icon as typeof LayoutDashboard;
-          return { href: String(path).startsWith("/") ? String(path) : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`, label: String(label), active: section === path, group: dashboardNavigationGroup(String(path)), icon: <I size={18} aria-hidden="true" /> };
+          return { href: String(path).startsWith("/") ? String(path) : `${base}${path ? "/" + path : ""}${instId ? "?institution=" + instId : ""}`, label: String(label), active: section === path, group: dashboardNavigationGroup(String(path), role), icon: <I size={18} aria-hidden="true" /> };
         })}
         account={<form action={role === "admin" ? adminLogoutAction : logoutAction}><button type="submit" aria-label="Sign out"><LogOut size={17} /></button></form>}
       />
